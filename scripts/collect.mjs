@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SOURCES, TAGS, FLASH, MAJOR } from './sources.mjs';
 import { pointInRing, distNm } from '../assets/util.js';
+import { roleKind } from '../assets/aircraft.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -417,12 +418,222 @@ const SIGNALS = {
     };
   },
 
+  // Airspace notices from the FAA (Federal Aviation Administration), three kinds:
+  //   advisories  traffic management advisories from its command centre that touch Miami, San Juan or
+  //               the oceanic routes, each read for its stated reason
+  //   tfrs        temporary flight restrictions in Florida and Puerto Rico
+  //   kicz        international security notices, listed by country on one page
+  // Each part can fail by itself. The reading fails only when all three do.
+  async faa() {
+    const stateFile = path.join(STATE, 'faa.json');
+    const kept = readJson(stateFile, { details: {}, kicz: null });
+    const out = { advisories: [], counts: {}, tfrs: [], kicz: { total: 0, cuba: [], nearby: [] }, parts: {} };
+    const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    // The FAA writes in capitals. This puts its text in sentence case and keeps airport and centre codes in capitals.
+    const CODES = /\b(mia|fll|opf|tmb|hst|eyw|pbi|mco|tpa|sju|zma|zjx|zsu|zny|zdc|zhu|faa|dcc|fca|dod|vip|usa|us)\b/gi;
+    const sentence = (t) => t.toLowerCase().replace(/\bsats\b/g, 'satellite airports').replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(CODES, (c) => c.toUpperCase());
+
+    try {
+      const rows = [];
+      // Advisories issued late yesterday can still be in force, so the first hours of a day read both lists.
+      const days = new Date(now).getUTCHours() < 8 ? [now, now - 864e5] : [now];
+      for (const t of days) {
+        const day = new Date(t).toISOString().slice(0, 10);
+        const html = await getText(`https://www.fly.faa.gov/adv/adv_list?whichAdvisories=ATCSCC&advisoryCategory=All&date=${day}&airflow=true&_airflow=on&ctop=true&_ctop=on&gStop=true&_gStop=on&gDelay=true&_gDelay=on&route=true&_route=on&other=true&_other=on`, { timeout: 30000 });
+        for (const tr of html.match(/<tr[\s\S]*?<\/tr>/gi) || []) {
+          const href = tr.match(/href="(\/adv\/adv_otherdis\?adv_date=\d{8}&(?:amp;)?advn=\d+)"/i)?.[1];
+          if (!href) continue;
+          const cells = (tr.match(/<td[\s\S]*?<\/td>/gi) || []).map(plain).filter(Boolean);
+          if (cells.length < 5) continue;
+          const [n, control, , title, sent] = cells;
+          const m = sent.match(/(\d\d)\/(\d\d)\/(\d\d) (\d\d):(\d\d)/);
+          rows.push({ key: `${day}-${n}-${sent}`, n, control, title, sent: m ? Date.UTC(2000 + Number(m[3]), Number(m[1]) - 1, Number(m[2]), Number(m[4]), Number(m[5])) : t, url: `https://www.fly.faa.gov${href.replace('&amp;', '&')}` });
+        }
+        await pause(500);
+      }
+      // Only route and airspace advisories that touch the region are read in full. Routine delay programmes are not.
+      const wanted = rows.filter((r) => /ZMA|ZSU|\bMIA\b|CARIBBEAN|HAVANA|CUBA|GULF|FLORIDA|OCEANIC/i.test(`${r.control} ${r.title}`) && /FCA|ROUTE|CLOSURE|OCEANIC|SPECIAL|MILITARY|AIRSPACE|CUBA|HAVANA/i.test(r.title) && !/\bCNX\b|PROPOSED|FLOW PROGRAM|GROUND (DELAY|STOP)/i.test(r.title));
+      let fetched = 0;
+      for (const r of wanted) {
+        if (kept.details[r.key] || fetched >= 12) continue;
+        fetched++;
+        const text = plain(await getText(r.url, { timeout: 20000 })).replace(/^[\s\S]*?(?=ATCSCC ADVZY)/, '').replace(/FAA\.gov Home[\s\S]*$/, '');
+        const field = (name) => text.match(new RegExp(`${name}:\\s*(.*?)\\s+(?=[A-Z][A-Z /]{2,30}:|$)`))?.[1] || '';
+        const reason = field('REASON');
+        const remarks = field('REMARKS');
+        const message = text.match(/MESSAGE:\s*([\s\S]*?)\s*(?:EFFECTIVE TIME:|$)/)?.[1] || '';
+        const said = `${reason} ${remarks} ${message}`;
+        const cause = /SPECIAL OPERATIONS?|MILITARY|\bDOD\b|NATIONAL (DEFENSE|SECURITY)|LAW ENFORCEMENT/i.test(said) ? 'special'
+          : /\bSPACE (LAUNCH|OPERATIONS?|VEHICLE)|\bLAUNCH|RE-?ENTRY|ROCKET|SPLASHDOWN/i.test(said) ? 'space'
+          : /\bVIP\b|POTUS|PRESIDENTIAL/i.test(said) ? 'vip'
+          : /WEATHER|THUNDERSTORM|WINDS?\b|CEILING|\bFOG\b|SNOW|\bICE\b/i.test(said) ? 'weather'
+          : /VOLUME|DEMAND/i.test(said) ? 'volume'
+          : /STAFFING|EQUIPMENT|RUNWAY|CONSTRUCTION|OUTAGE/i.test(said) ? 'routine' : 'other';
+        // "EFFECTIVE TIME: 260200-270200" is day, hour and minute in UTC, in the month of the advisory.
+        const eff = text.match(/EFFECTIVE TIME:\s*(\d{2})(\d{2})(\d{2})\s*-\s*(\d{2})(\d{2})(\d{2})/);
+        let ends = null;
+        if (eff) {
+          const sentAt = new Date(r.sent);
+          let end = Date.UTC(sentAt.getUTCFullYear(), sentAt.getUTCMonth(), Number(eff[4]), Number(eff[5]), Number(eff[6]));
+          if (end < r.sent - 20 * 864e5) end = Date.UTC(sentAt.getUTCFullYear(), sentAt.getUTCMonth() + 1, Number(eff[4]), Number(eff[5]), Number(eff[6]));
+          ends = end;
+        }
+        kept.details[r.key] = {
+          n: r.n, sent: r.sent, url: r.url, cause, ends,
+          name: sentence((field('NAME') || r.title).replace(/^FCA\d+:/, '').replace(/_/g, ' ').trim().slice(0, 80)),
+          why: clip(sentence(remarks || message || reason).replace(/see dynamic list for updates\.?\s*/i, '').replace(/^event time:[\s\d/-]+/i, '').replace(/^constrained facilities:\s*[a-z/ ]+?\s(?=[a-z]{3} advises)/i, '').replace(/^./, (c) => c.toUpperCase()), 220),
+          extension: text.match(/PROBABILITY OF EXTENSION:\s*([A-Z]+)/)?.[1]?.toLowerCase() || null,
+        };
+        await pause(600);
+      }
+      for (const [k, d] of Object.entries(kept.details)) if (now - d.sent > 3 * 864e5) delete kept.details[k];
+      // In force now: not yet ended, or with no stated end and sent in the past 12 hours. One per route name, the latest.
+      const live = Object.values(kept.details).filter((d) => (d.ends ? d.ends > now : now - d.sent < 12 * 3600e3)).sort((a, b) => b.sent - a.sent);
+      const byName = new Map();
+      for (const d of live) if (!byName.has(d.name)) byName.set(d.name, d);
+      for (const d of byName.values()) out.counts[d.cause] = (out.counts[d.cause] || 0) + 1;
+      out.advisories = [...byName.values()].filter((d) => !['volume', 'weather', 'routine'].includes(d.cause)).slice(0, 12).map((d) => ({ ...d, sent: new Date(d.sent).toISOString(), ends: d.ends ? new Date(d.ends).toISOString() : null }));
+      out.parts.advisories = true;
+    } catch (e) {
+      out.parts.advisories = why(e);
+    }
+
+    try {
+      const list = await getJson('https://tfr.faa.gov/tfrapi/exportTfrList', { timeout: 20000 });
+      out.tfrs = list
+        .filter((x) => ['ZMA', 'ZJX', 'ZSU'].includes(x.facility) || ['FL', 'PR'].includes(x.state))
+        .map((x) => {
+          const m = String(x.creation_date || '').match(/(\d\d)\/(\d\d)\/(\d{4})/);
+          return { id: x.notam_id, type: String(x.type || '').toLowerCase(), where: clip(String(x.description || ''), 120), created: m ? `${m[3]}-${m[1]}-${m[2]}` : null, url: `https://tfr.faa.gov/tfr3/?page=detail_${String(x.notam_id).replace('/', '_')}` };
+        })
+        .slice(0, 20);
+      out.parts.tfrs = true;
+    } catch (e) {
+      out.parts.tfrs = why(e);
+    }
+
+    try {
+      const html = await getText('https://www.faa.gov/air_traffic/publications/us_restrictions/', { timeout: 30000 });
+      const seen = new Map();
+      for (const m of html.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+        const title = plain(m[2]);
+        const id = title.match(/KICZ\s+NOTAM\s+(A\d{4}\/\d{2})/i)?.[1];
+        if (!id || seen.has(id)) continue;
+        seen.set(id, { id, title: clip(title.replace(/\s*\(\s*PDF\s*\)\s*$/i, ''), 160), url: new URL(m[1], 'https://www.faa.gov/air_traffic/publications/us_restrictions/').href.replace(/ /g, '%20') });
+      }
+      // The first reading has nothing to compare with, so nothing in it counts as new.
+      const first = !kept.kicz;
+      kept.kicz ||= {};
+      for (const k of seen.values()) {
+        if (!(k.id in kept.kicz)) kept.kicz[k.id] = first ? 0 : now;
+        k.firstSeen = kept.kicz[k.id] ? new Date(kept.kicz[k.id]).toISOString() : null;
+      }
+      const all = [...seen.values()];
+      out.kicz.total = all.length;
+      out.kicz.cuba = all.filter((k) => /cuba|havana|habana|MUFH/i.test(`${k.title} ${k.url}`));
+      out.kicz.nearby = all.filter((k) => !out.kicz.cuba.includes(k) && /haiti|caribbean|miami|san[ _]juan|puerto[ _]rico|gulf[ _]of[ _](mexico|america)|bahamas|jamaica|dominican|MTEG|TJZS|KZMA|MKJK/i.test(`${k.title} ${k.url}`));
+      out.parts.kicz = true;
+    } catch (e) {
+      out.parts.kicz = why(e);
+    }
+
+    fs.writeFileSync(stateFile, JSON.stringify(kept));
+    if (!Object.values(out.parts).some((v) => v === true)) throw new Error(Object.values(out.parts).join('; '));
+    return out;
+  },
+
+  // What other governments tell their citizens about travel to Cuba. Each is put on one four-step
+  // scale: 0 no warning, 1 take care, 2 avoid non-essential travel, 3 avoid all travel.
+  async advisories() {
+    const items = [];
+    const errors = [];
+    const tries = {
+      async 'United Kingdom'() {
+        const j = await getJson('https://www.gov.uk/api/content/foreign-travel-advice/cuba');
+        const st = j.details?.alert_status || [];
+        const rank = st.includes('avoid_all_travel_to_whole_country') ? 3 : st.includes('avoid_all_but_essential_travel_to_whole_country') ? 2 : st.length ? 1 : 0;
+        const text = ['No general warning', st.includes('avoid_all_travel_to_parts') ? 'Avoid all travel to parts of the country' : 'Avoid all but essential travel to parts of the country', 'Avoid all but essential travel', 'Avoid all travel'][rank];
+        return { rank, text, changed: j.public_updated_at || j.details?.updated_at || null, note: clip(plain(j.details?.change_description || ''), 200), url: 'https://www.gov.uk/foreign-travel-advice/cuba' };
+      },
+      async Canada() {
+        const j = await getJson('https://data.international.gc.ca/travel-voyage/index-alpha-eng.json', { timeout: 30000 });
+        const c = j.data?.CU;
+        if (!c) throw new Error('no entry for Cuba');
+        const rank = Math.max(0, Math.min(3, Number(c['advisory-state']) || 0));
+        return { rank, text: c.eng?.['advisory-text'] || ['Take normal security precautions', 'Exercise a high degree of caution', 'Avoid non-essential travel', 'Avoid all travel'][rank], changed: c['date-published']?.asp || null, note: c.eng?.['recent-updates'] || '', url: 'https://travel.gc.ca/destinations/cuba' };
+      },
+      async Germany() {
+        const j = await getJson('https://www.auswaertiges-amt.de/opendata/travelwarning', { timeout: 30000 });
+        const c = Object.values(j.response || {}).find((v) => v && v.countryCode === 'CU');
+        if (!c) throw new Error('no entry for Cuba');
+        const rank = c.warning ? 3 : c.partialWarning ? 2 : c.situationWarning || c.situationPartWarning ? 1 : 0;
+        return { rank, text: ['No travel warning', 'Warning about the current situation', 'Travel warning for parts of the country', 'Travel warning for the whole country'][rank], changed: c.lastModified ? new Date(c.lastModified * 1000).toISOString() : null, note: '', url: 'https://www.auswaertiges-amt.de/de/service/laender/kuba-node' };
+      },
+    };
+    for (const [country, read] of Object.entries(tries)) {
+      try {
+        const r = await read();
+        items.push({ country, ...r, changed: r.changed ? new Date(r.changed).toISOString() : null });
+      } catch (e) {
+        errors.push(`${country}: ${why(e)}`);
+      }
+    }
+    if (!items.length) throw new Error(errors.join('; '));
+    return { items, missing: errors };
+  },
+
+  // The weekly Fleet and Marine Tracker from USNI News (US Naval Institute): how many Navy ships are
+  // deployed and under way, and which ships it names in the waters around Cuba. Only numbers, ship
+  // names and the link are kept, not its text.
+  async fleet() {
+    // The category feed goes back about 30 weeks but can lag by weeks. The search feed has the newest posts.
+    const feeds = await Promise.allSettled([
+      getText('https://news.usni.org/?s=fleet+and+marine+tracker&feed=rss2', { timeout: 40000 }),
+      getText('https://news.usni.org/category/fleet-tracker/feed', { timeout: 40000 }),
+    ]);
+    if (feeds.every((f) => f.status === 'rejected')) throw feeds[0].reason;
+    const xml = feeds.map((f) => (f.status === 'fulfilled' ? f.value : '')).join('\n');
+    const NEAR = /Caribbean|Western Atlantic|Gulf of (America|Mexico)|Cuba|Guant|Mayport|Florida|Key West|Puerto Rico|Venezuela|Panama|Haiti|Bahamas|Jamaica|Dominican/i;
+    const posts = [];
+    for (const item of xml.match(/<item>[\s\S]*?<\/item>/g) || []) {
+      const title = plain(tag(item, 'title'));
+      if (!/Fleet and Marine Tracker/i.test(title)) continue;
+      const date = Date.parse(tag(item, 'pubDate'));
+      const body = item.match(/<content:encoded>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/content:encoded>/)?.[1] || '';
+      // The summary table: "286 (USS 228, USNS 58)", "100 (...)", "61 (...)".
+      const cells = (body.match(/<table[\s\S]*?<\/table>/i)?.[0].match(/<td[\s\S]*?<\/td>/gi) || []).map(plain);
+      const lead = (i) => { const n = parseInt(cells[i], 10); return Number.isFinite(n) ? n : null; };
+      // Text is cut at each main heading, which names a sea or a port. Smaller headings stay inside their region.
+      const parts = body.split(/<h2[^>]*>([\s\S]*?)<\/h2>/i);
+      const ships = new Map();
+      const regions = [];
+      for (let i = 1; i < parts.length; i += 2) {
+        const region = plain(parts[i]).replace(/^In (the )?/i, '');
+        if (!NEAR.test(region)) continue;
+        regions.push(region);
+        // Photo captions name ships that are elsewhere, so they are left out.
+        const text = plain(parts[i + 1].replace(/<figcaption[\s\S]*?<\/figcaption>/gi, ' ').replace(/<p[^>]*class="[^"]*wp-caption-text[^"]*"[\s\S]*?<\/p>/gi, ' '));
+        for (const m of text.matchAll(/\b((?:USS|USNS|USCGC) [A-Z][A-Za-z.'’\- ]{1,40}?) \(((?:T-)?[A-Z]{2,5})[- ](\d{1,4})\)/g)) {
+          const hull = `${m[2]}-${m[3]}`;
+          if (!ships.has(hull)) ships.set(hull, { name: m[1].trim(), hull, region });
+        }
+      }
+      if (Number.isFinite(date) && !posts.some((q) => q.url === plain(tag(item, 'link')))) posts.push({ date: new Date(date).toISOString(), url: plain(tag(item, 'link')), total: lead(3), deployed: lead(4), underway: lead(5), near: ships.size, regions, ships: [...ships.values()] });
+    }
+    if (!posts.length) throw new Error('no tracker post in the feed');
+    posts.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+    // Ship names are kept for the latest post only. Older posts keep their counts, for the chart.
+    return { posts: posts.slice(0, 30).map((p, i) => (i ? { date: p.date, url: p.url, total: p.total, deployed: p.deployed, underway: p.underway, near: p.near } : p)) };
+  },
+
   // The State Department's advisory for Cuba, from its feed of all advisories. Level 4 is "do not travel".
   async travel() {
     const feed = parseFeed(await getText('https://travel.state.gov/_res/rss/TAsTWs.xml'));
     const it = feed.find((i) => /^Cuba\b/i.test(i.title) && /Level\s*\d/i.test(i.title));
     if (!it) throw new Error('no Cuba advisory in the feed');
-    return { level: Number(it.title.match(/Level\s*(\d)/i)[1]), title: it.title, changed: it.ts ? new Date(it.ts).toISOString() : null, url: it.url };
+    const text = `${it.title} ${it.summary || ''}`;
+    const departure = /ordered (the )?departure/i.test(text) ? 'ordered' : /authorized (the )?departure/i.test(text) ? 'authorized' : null;
+    return { level: Number(it.title.match(/Level\s*(\d)/i)[1]), title: it.title, changed: it.ts ? new Date(it.ts).toISOString() : null, url: it.url, departure };
   },
 };
 
@@ -430,10 +641,13 @@ const SIGNAL_NAMES = {
   internet: 'Internet connectivity (IODA)',
   markets: 'Prediction markets (Polymarket)',
   travel: 'US travel advisory (State Department)',
+  faa: 'Airspace notices (FAA)',
+  advisories: 'Travel advisories (United Kingdom, Canada, Germany)',
+  fleet: 'Navy ship tracker (USNI News)',
 };
 
 // Minutes between readings of each signal. The collector runs more often than these sources change.
-const SIGNAL_EVERY = { internet: 15, markets: 4, travel: 60 };
+const SIGNAL_EVERY = { internet: 15, markets: 4, travel: 60, faa: 9, advisories: 120, fleet: 360 };
 
 async function collectSignals(prevStatus) {
   const previous = readJson(path.join(STATE, 'signals.json'), {});
@@ -465,7 +679,7 @@ async function collectSignals(prevStatus) {
 // ---------- aircraft snapshot (fallback for browsers that cannot reach a live provider) ----------
 
 export const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 };
-export const REGION = { s: 15, n: 30, w: -92, e: -68 };
+export const REGION = { s: 15, n: 31, w: -92, e: -68 };
 const POINTS = [[22.6, -82.6], [21.5, -78.6], [20.3, -74.9]];
 const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
 
@@ -532,7 +746,42 @@ function collectHistory(planes) {
     const civil = planes.ac.filter((a) => !(a.dbFlags & 1));
     history.push({ t: now, mil: mil.length, civil: civil.length, civilOver: civil.filter(over).length });
   }
-  return { generatedAt: new Date(now).toISOString(), samples: history };
+  return { generatedAt: new Date(now).toISOString(), samples: history, surge: collectSurge(planes) };
+}
+
+// Tankers and transports gather before an operation, and they fly with transponders on. Each run notes
+// which military aircraft are in the air between Florida and the southern Caribbean. A day's figure is
+// the number of different aircraft of each class seen that day, in Havana time. Days are kept for 45 days.
+const SURGE_CLASSES = ['tanker', 'airlift', 'watch'];
+function surgeClass(a) {
+  const desc = a.desc || '';
+  if (roleKind(a.t) === 'tanker' || /\bKC-?\d|tanker|MRTT/i.test(desc)) return 'tanker';
+  if (['C17', 'C5M', 'C130', 'C30J', 'A400'].includes(a.t)) return 'airlift';
+  if (roleKind(a.t) === 'surveillance') return 'watch';
+  return null;
+}
+function collectSurge(planes) {
+  const file = path.join(STATE, 'surge.json');
+  const kept = readJson(file, { since: null, days: {} });
+  const fresh = planes.generatedAt && Date.parse(planes.generatedAt) > now - 5 * 60000;
+  const today = new Date(now - 5 * 3600e3).toISOString().slice(0, 10); // Havana is five hours behind UTC in winter, four in summer
+  const current = { tanker: 0, airlift: 0, watch: 0 };
+  if (fresh) {
+    kept.since ||= new Date(now).toISOString();
+    const day = (kept.days[today] ||= { tanker: [], airlift: [], watch: [], runs: 0 });
+    day.runs++;
+    for (const a of planes.ac) {
+      if (!(a.dbFlags & 1) || !inBox(a, REGION)) continue;
+      const cls = surgeClass(a);
+      if (!cls) continue;
+      current[cls]++;
+      if (!day[cls].includes(a.hex)) day[cls].push(a.hex);
+    }
+    for (const d of Object.keys(kept.days)) if (Date.parse(today) - Date.parse(d) > 45 * 864e5) delete kept.days[d];
+    fs.writeFileSync(file, JSON.stringify(kept));
+  }
+  const days = Object.keys(kept.days).sort().map((d) => ({ d, runs: kept.days[d].runs, ...Object.fromEntries(SURGE_CLASSES.map((c) => [c, kept.days[d][c].length])) }));
+  return { since: kept.since, today, now: fresh ? current : null, days };
 }
 
 // ---------- main ----------

@@ -152,3 +152,62 @@ export function sparkline(points, { fmt = (v) => String(v), label = '' } = {}) {
     S('circle', { class: 'end', cx: X(last[0]), cy: Y(last[1]), r: 3 }),
   );
 }
+
+// Stacked daily bars. days: [{ d: 'YYYY-MM-DD', <key>: n, ... }], series: [{ key, name, color }].
+// Missing days are drawn as gaps, so the axis stays honest about what was not counted.
+export function barChart(box, days, series, { height = 150, slots = 30, label = '', unit = 'aircraft' } = {}) {
+  const sv = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
+  const draw = () => {
+    const W = Math.max(240, box.clientWidth);
+    const H = height;
+    const m = { t: 10, r: 8, b: 20, l: 30 };
+    const last = days.length ? Date.parse(days[days.length - 1].d) : Date.now();
+    const byDay = new Map(days.map((d) => [d.d, d]));
+    const cols = Array.from({ length: slots }, (_, i) => new Date(last - (slots - 1 - i) * 864e5).toISOString().slice(0, 10));
+    const total = (d) => series.reduce((n, sr) => n + (d?.[sr.key] || 0), 0);
+    const max = Math.max(4, ...cols.map((c) => total(byDay.get(c))));
+    const ticks = niceTicks(0, max, 3).filter((v) => Number.isInteger(v));
+    const top = Math.max(max, ticks[ticks.length - 1] || 0);
+    const step = (W - m.l - m.r) / slots;
+    const bw = Math.max(3, Math.min(18, step - 2));
+    const Y = (v) => m.t + (H - m.t - m.b) * (1 - v / top);
+    const svg = sv('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label });
+    for (const v of ticks) {
+      svg.append(sv('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v) }));
+      svg.append(sv('text', { class: 'tick', x: m.l - 6, y: Y(v) + 3.5, 'text-anchor': 'end' }, String(v)));
+    }
+    const tip = h('div', { class: 'tip', hidden: true });
+    cols.forEach((c, i) => {
+      const d = byDay.get(c);
+      const x = m.l + i * step + (step - bw) / 2;
+      let base = 0;
+      const live = series.filter((sr) => d?.[sr.key] > 0);
+      live.forEach((sr, k) => {
+        const y1 = Y(base + d[sr.key]);
+        const y0 = Y(base);
+        base += d[sr.key];
+        // a 2px gap between segments, and a rounded end on the top one only
+        const hgt = Math.max(1, y0 - y1 - (k ? 2 : 0));
+        const r = k === live.length - 1 ? Math.min(3, bw / 2, hgt) : 0;
+        svg.append(sv('path', { fill: sr.color, d: `M${x} ${y1 + hgt}V${y1 + r}q0 ${-r} ${r} ${-r}h${bw - 2 * r}q${r} 0 ${r} ${r}V${y1 + hgt}z` }));
+      });
+      if (d && !total(d)) svg.append(sv('rect', { class: 'zero', x, y: Y(0) - 1.5, width: bw, height: 1.5 }));
+      if (i % Math.ceil(slots / (W < 420 ? 4 : 6)) === 0 || i === slots - 1) svg.append(sv('text', { class: 'tick', x: x + bw / 2, y: H - 5, 'text-anchor': i === slots - 1 ? 'end' : 'middle' }, day.format(new Date(`${c}T12:00:00Z`))));
+      // the hover target is the whole column, wider than the bar
+      const hit = sv('rect', { x: m.l + i * step, y: m.t, width: step, height: H - m.t - m.b, fill: 'transparent' });
+      const show = () => {
+        tip.hidden = false;
+        tip.replaceChildren(h('b', {}, d ? `${total(d)} ${unit}` : 'not counted'), h('span', {}, ` ${day.format(new Date(`${c}T12:00:00Z`))}${d ? `: ${series.map((sr) => `${d[sr.key] || 0} ${sr.name.toLowerCase()}`).join(', ')}` : ''}`));
+        const half = tip.offsetWidth / 2;
+        tip.style.left = `${Math.min(Math.max(x + bw / 2, half), W - half)}px`;
+      };
+      hit.addEventListener('pointerenter', show);
+      hit.addEventListener('pointerdown', show);
+      hit.addEventListener('pointerleave', () => { tip.hidden = true; });
+      svg.append(hit);
+    });
+    box.replaceChildren(svg, tip);
+  };
+  draw();
+  new ResizeObserver(draw).observe(box);
+}

@@ -172,6 +172,46 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .tabs { display: flex; margin: 4px 0; }
 #range-tabs button { padding: 4px 12px; font-size: 12.5px; }
 
+/* Warning signs: four readings side by side */
+.signs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 36px; }
+@media (max-width: 900px) { .signs { grid-template-columns: minmax(0, 1fr); } }
+.signs article { min-width: 0; }
+.signs h3 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+.signs h4 { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; }
+.sg-body { display: flex; flex-direction: column; gap: 6px; }
+.rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.35; }
+.rows li:first-child { border-top: 0; }
+.rows.tight li { padding: 4px 0; }
+.rows.two li { grid-template-columns: auto minmax(0, 1fr); }
+.rows.two .when { text-align: left; margin-top: 2px; }
+.rows a { text-decoration: none; overflow-wrap: anywhere; }
+.rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.rows .when, .advice .when { font: 12px var(--mono); color: var(--faint); text-align: right; }
+.tagc { font: 500 10.5px/1.5 var(--mono); letter-spacing: .05em; text-transform: uppercase; color: var(--soft); border: 1px solid var(--edge); border-radius: 5px; padding: 1px 6px; white-space: nowrap; }
+.tagc.is-special { color: #000; background: var(--changed); border-color: var(--changed); }
+.cap.warn { color: var(--changed); }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 4px 0 2px; }
+.stats b { display: block; font: 700 26px/1.1 var(--body); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.stats span { font-size: 12.5px; color: var(--soft); }
+.chart .zero { fill: var(--faint); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.advice li { display: grid; grid-template-columns: 116px 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; }
+.advice li:first-child { border-top: 0; }
+.advice b { font-weight: 600; }
+.advice b a { text-decoration: none; }
+.advice b a:hover { text-decoration: underline; }
+.advice .say { color: var(--soft); }
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.steps i { height: 8px; border-radius: 2px; background: rgba(255, 255, 255, .12); }
+.steps i.on { background: var(--text); }
+.steps i.on.top { background: var(--alarm); }
+@media (max-width: 560px) {
+  .advice li { grid-template-columns: minmax(0, 1fr) 58px; }
+  .advice .say, .advice .when { grid-column: 1 / -1; text-align: left; }
+  .rows li { grid-template-columns: auto minmax(0, 1fr); }
+  .rows .when { grid-column: 1 / -1; text-align: left; }
+}
+
 /* Markets: event marks on the big chart, odds by deadline, largest bets */
 .chart .mark { stroke: var(--changed); stroke-width: 1; stroke-dasharray: 2 3; stroke-opacity: .8; fill: none; }
 .chart .markdot { fill: var(--changed); }
