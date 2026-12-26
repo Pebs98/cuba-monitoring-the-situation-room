@@ -1,0 +1,76 @@
+name: Collect and deploy
+
+# Every 10 minutes: read all sources, then publish the site with fresh data to GitHub Pages.
+# GitHub runs schedules on a best-effort basis, so real gaps are often 10 to 30 minutes.
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Carries the previous run's items forward, so headlines keep their first-seen time.
+      - name: Restore previous data
+        uses: actions/cache/restore@v4
+        with:
+          path: .state
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Collect
+        run: node --max-http-header-size=65536 scripts/collect.mjs
+        env:
+          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
+          XAI_MODEL: ${{ vars.XAI_MODEL }}
+          XAI_BASE_URL: ${{ vars.XAI_BASE_URL }}
+          XAI_EVERY_MIN: ${{ vars.XAI_EVERY_MIN }}
+
+      - name: Save data for the next run
+        uses: actions/cache/save@v4
+        with:
+          path: .state
+          key: state-${{ github.run_id }}
+
+      - name: Build site folder
+        run: |
+          mkdir _site
+          cp -r index.html assets vendor data _site/
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+      # GitHub switches off schedules in repositories with no activity for 60 days. This resets that clock.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

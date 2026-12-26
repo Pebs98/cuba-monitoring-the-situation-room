@@ -1,0 +1,107 @@
+// One-series line chart in plain SVG: hairline grid, 2px line, light area wash,
+// ringed end dot with its value, and a crosshair tooltip.
+import { h } from './util.js';
+
+const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
+const stamp = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+
+function niceTicks(min, max, count = 3) {
+  const span = max - min || 1;
+  const step0 = span / count;
+  const mag = 10 ** Math.floor(Math.log10(step0));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= step0) || step0;
+  const ticks = [];
+  for (let v = Math.ceil(min / step) * step; v <= max + 1e-9; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+  return ticks;
+}
+
+export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '' } = {}) {
+  const draw = () => {
+    const W = Math.max(240, box.clientWidth);
+    const H = 150;
+    const m = { t: 10, r: 56, b: 20, l: 46 };
+    if (!points || points.length < 2) {
+      box.replaceChildren(h('p', { class: 'empty' }, 'No data yet.'));
+      return;
+    }
+    const xs = points.map((p) => p[0]);
+    const ys = points.map((p) => p[1]);
+    const x0 = xs[0];
+    const x1 = xs[xs.length - 1];
+    let lo = zero ? 0 : Math.min(...ys);
+    let hi = Math.max(...ys);
+    const pad = (hi - lo || 1) * 0.12;
+    hi += pad;
+    if (!zero) lo = Math.max(0, lo - pad);
+    const ticks = niceTicks(lo, hi);
+    const X = (t) => m.l + ((t - x0) / (x1 - x0)) * (W - m.l - m.r);
+    const Y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * (H - m.t - m.b);
+    const path = points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join('');
+    const last = points[points.length - 1];
+
+    const S = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
+    const svg = S('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': `${label}. Latest ${fmt(last[1])}, low ${fmt(Math.min(...ys))}, high ${fmt(Math.max(...ys))}.` });
+
+    for (const t of ticks) {
+      svg.append(S('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }));
+      svg.append(S('text', { class: 'tick', x: m.l - 6, y: Y(t) + 3.5, 'text-anchor': 'end' }, fmt(t)));
+    }
+    // one label per day, at Havana midnight
+    const seenDays = new Set();
+    let lastX = -99;
+    for (const [t] of points) {
+      const d = day.format(new Date(t));
+      if (seenDays.has(d)) continue;
+      seenDays.add(d);
+      const x = X(t);
+      if (seenDays.size > 1 && x - lastX > 48 && x < W - m.r - 20) {
+        svg.append(S('text', { class: 'tick', x, y: H - 5, 'text-anchor': 'middle' }, d));
+        lastX = x;
+      }
+    }
+    svg.append(S('path', { class: 'area', d: `${path}L${X(x1).toFixed(1)} ${Y(lo)}L${X(x0).toFixed(1)} ${Y(lo)}Z` }));
+    svg.append(S('path', { class: 'line', d: path }));
+    svg.append(S('circle', { class: 'end', cx: X(last[0]), cy: Y(last[1]), r: 4.5 }));
+    svg.append(S('text', { class: 'endlabel', x: X(last[0]) + 9, y: Y(last[1]) + 4 }, fmt(last[1])));
+
+    const cross = S('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
+    const dot = S('circle', { class: 'end', r: 4.5, visibility: 'hidden' });
+    svg.append(cross, dot);
+    const tip = h('div', { class: 'tip', hidden: true });
+    const move = (e) => {
+      const r = svg.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * W;
+      const t = x0 + ((px - m.l) / (W - m.l - m.r)) * (x1 - x0);
+      let best = points[0];
+      for (const p of points) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+      const cx = X(best[0]);
+      cross.setAttribute('x1', cx);
+      cross.setAttribute('x2', cx);
+      cross.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', cx);
+      dot.setAttribute('cy', Y(best[1]));
+      dot.setAttribute('visibility', 'visible');
+      tip.hidden = false;
+      tip.replaceChildren(h('b', {}, fmt(best[1])), h('span', {}, `${stamp.format(new Date(best[0]))} Havana time`));
+      tip.style.left = `${Math.min(Math.max(cx, 70), W - 70)}px`;
+    };
+    const leave = () => {
+      cross.setAttribute('visibility', 'hidden');
+      dot.setAttribute('visibility', 'hidden');
+      tip.hidden = true;
+    };
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerdown', move);
+    svg.addEventListener('pointerleave', leave);
+    box.replaceChildren(svg, tip);
+  };
+  draw();
+  if (!box._ro) {
+    let w = box.clientWidth;
+    box._ro = new ResizeObserver(() => {
+      if (box.clientWidth !== w) { w = box.clientWidth; box._draw && box._draw(); }
+    });
+    box._ro.observe(box);
+  }
+  box._draw = draw;
+}

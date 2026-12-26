@@ -1,0 +1,7 @@
+.state/
+_site/
+node_modules/
+data/news.json
+data/signals.json
+data/planes.json
+data/status.json

@@ -1,0 +1,9 @@
+{
+  "name": "cuba-situation-room",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "collect": "node --max-http-header-size=65536 scripts/collect.mjs",
+    "serve": "python3 -m http.server 8080"
+  }
+}
