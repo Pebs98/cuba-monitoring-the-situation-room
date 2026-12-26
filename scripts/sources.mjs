@@ -1,8 +1,8 @@
 // Every source the collector reads. Edit this file to add, remove or fix a source.
 // kind: rss (RSS or Atom feed), telegram (public channel preview page),
-//       bluesky (public search), mastodon (public tag timeline),
-//       grok (X posts through the xAI API; runs only when the XAI_API_KEY secret is set).
-// lane: independent | state | world | official | accounts | rumor
+//       bluesky (public search), mastodon (public tag timeline).
+// lane: independent | state | world | official | rumor
+// Posts from X do not come through here: the relay fetches them when a page asks (see relay/).
 // filter: true keeps only items that mention Cuba (for feeds that are not Cuba-only).
 // keepDays: how long an item stays on the page (default 3 days).
 
@@ -23,7 +23,6 @@ export const SOURCES = [
   { id: 'marti', name: 'Martí Noticias (US-funded)', kind: 'rss', lane: 'independent', lang: 'es', url: gnews('site:martinoticias.com when:2d', ...ES) },
 
   // Cuban state media
-  { id: 'cubadebate', name: 'Cubadebate', kind: 'rss', lane: 'state', lang: 'es', url: 'https://www.cubadebate.cu/feed/' },
   { id: 'granma', name: 'Granma', kind: 'rss', lane: 'state', lang: 'es', url: 'https://www.granma.cu/feed' },
   { id: 'prensalatina', name: 'Prensa Latina', kind: 'rss', lane: 'state', lang: 'es', url: 'https://www.prensa-latina.cu/feed/', filter: true },
 
@@ -41,13 +40,8 @@ export const SOURCES = [
   { id: 'gnews-gov', name: 'Government sites (search)', kind: 'rss', lane: 'official', lang: 'en', url: gnews('Cuba (site:state.gov OR site:whitehouse.gov OR site:southcom.mil OR site:war.gov OR site:treasury.gov OR site:cubaminrex.cu) when:7d'), google: true, trusted: true, filter: true, keepDays: 7 },
   { id: 'gnews-statements', name: 'Statements search', kind: 'rss', lane: 'world', lang: 'en', url: gnews('Cuba ("State Department" OR "White House" OR Rubio OR Pentagon OR "Díaz-Canel" OR MINREX OR "United Nations") when:2d'), google: true },
 
-  // Posts from key accounts on X
-  { id: 'x-accounts', name: 'X key accounts (via Grok)', kind: 'grok', lane: 'accounts', lang: 'mul', mode: 'accounts' },
-
   // Rumors and unverified chatter
   { id: 'gnews-rumor', name: 'Rumor search', kind: 'rss', lane: 'rumor', lang: 'en', url: gnews('Cuba (rumor OR rumors OR rumores OR unconfirmed OR "sin confirmar" OR reportedly OR "se rumora") when:2d'), google: true },
-  { id: 'reddit-cuba', name: 'Reddit r/cuba', kind: 'rss', lane: 'rumor', lang: 'en', url: 'https://www.reddit.com/r/cuba/new/.rss' },
-  { id: 'x-rumors', name: 'X chatter (via Grok)', kind: 'grok', lane: 'rumor', lang: 'mul', mode: 'rumors' },
   { id: 'tg-cibercuba', name: 'Telegram: CiberCuba', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'cibercuba' },
   { id: 'tg-cubadebate', name: 'Telegram: Cubadebate', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'cubadebate' },
   { id: 'tg-une', name: 'Telegram: Havana electric company', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'EmpresaElectricaDeLaHabana' },

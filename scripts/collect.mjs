@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SOURCES, TAGS, FLASH, MAJOR } from './sources.mjs';
-import { X_PRIORITY } from '../assets/directory.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -133,66 +132,6 @@ function readJson(file, fallback) {
   }
 }
 
-// ---------- Grok: X posts through the xAI API ----------
-// Optional and paid. Runs only when the XAI_API_KEY environment variable is set, and at most
-// once every XAI_EVERY_MIN minutes (default 60) to keep the bill small.
-
-const GROK_STATE = path.join(STATE, 'grok.json');
-const GROK_EVERY_MS = (Number(process.env.XAI_EVERY_MIN) || 60) * 60000;
-const POST_SHAPE =
-  'Return ONLY a JSON array, with no prose and no code fence, newest first. Each object: ' +
-  '{"handle": "account handle without @", "text": "the post text, verbatim, in its original language, at most 280 characters", ' +
-  '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time"}. ' +
-  'Never invent, merge or paraphrase a post. If you find nothing, return [].';
-
-async function grokPosts(mode) {
-  const key = process.env.XAI_API_KEY;
-  const base = process.env.XAI_BASE_URL || 'https://api.x.ai/v1';
-  const st = readJson(GROK_STATE, {});
-  const from_date = new Date(now - 864e5).toISOString().slice(0, 10);
-  const prompt =
-    mode === 'accounts'
-      ? `Search X for posts published in the last 24 hours by these accounts: ${X_PRIORITY.map((x) => '@' + x).join(', ')}. ` +
-        `Keep only posts that concern Cuba or United States policy toward Cuba, at most 25. ${POST_SHAPE}`
-      : 'Search X for posts from the last 6 hours about unconfirmed developments in or around Cuba: military movements, ships or aircraft near the island, ' +
-        'strikes, blackouts, protests, internet cuts, arrests, evacuations, airspace or flight changes. Prefer accounts that report from Cuba or track ' +
-        `ships and aircraft. Skip opinion, jokes and reposts of mainstream headlines. At most 20. ${POST_SHAPE}`;
-  const tool = mode === 'accounts' ? { type: 'x_search', allowed_x_handles: X_PRIORITY, from_date } : { type: 'x_search', from_date };
-  const models = [...new Set([process.env.XAI_MODEL, st.model, 'grok-4-1-fast', 'grok-4-fast', 'grok-4'].filter(Boolean))];
-  let err = 'no model tried';
-  for (const model of process.env.XAI_MODEL ? [process.env.XAI_MODEL] : models) {
-    const res = await fetch(`${base}/responses`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [tool] }),
-      signal: AbortSignal.timeout(170000),
-    });
-    if (!res.ok) {
-      err = `HTTP ${res.status} with model ${model}`;
-      if ([400, 404, 422].includes(res.status)) continue; // likely an unknown model name: try the next
-      throw new Error(err);
-    }
-    const j = await res.json();
-    const text = j.output_text || (j.output || []).flatMap((o) => o.content || []).map((c) => c.text || '').join('');
-    const m = text.match(/\[[\s\S]*\]/);
-    if (!m) throw new Error('Grok did not return a list');
-    fs.writeFileSync(GROK_STATE, JSON.stringify({ ...readJson(GROK_STATE, {}), model, [mode]: now }));
-    return JSON.parse(m[0])
-      .filter((p) => p && p.text && p.handle)
-      .map((p) => {
-        const handle = String(p.handle).replace(/^@/, '');
-        return {
-          title: clip(String(p.text).replace(/\s+/g, ' ').trim(), 300),
-          url: /^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+/.test(p.url || '') ? p.url : `https://x.com/${handle}`,
-          ts: Date.parse(p.posted_at) || null,
-          summary: '',
-          publisher: `@${handle}`,
-        };
-      });
-  }
-  throw new Error(err);
-}
-
 // ---------- news ----------
 
 async function readSource(src) {
@@ -229,7 +168,6 @@ async function readSource(src) {
       publisher: `@${s.account?.acct}`,
     }));
   }
-  if (src.kind === 'grok') return grokPosts(src.mode);
   throw new Error(`unknown kind ${src.kind}`);
 }
 
@@ -242,10 +180,6 @@ async function collectNews(prevStatus) {
   const results = await Promise.all(
     SOURCES.map(async (src) => {
       const t0 = Date.now();
-      if (src.kind === 'grok') {
-        if (!process.env.XAI_API_KEY) return { src, skip: 'Not set up. Add the XAI_API_KEY secret to turn this on' };
-        if (now - (readJson(GROK_STATE, {})[src.mode] || 0) < GROK_EVERY_MS) return { src, wait: true };
-      }
       try {
         const items = await readSource(src);
         return { src, items, ms: Date.now() - t0 };
@@ -255,11 +189,9 @@ async function collectNews(prevStatus) {
     }),
   );
 
-  for (const { src, items, error, ms, skip, wait } of results) {
+  for (const { src, items, error, ms } of results) {
     const prev = prevStatus.find((s) => s.id === src.id);
-    if (wait && prev) { status.push(prev); continue; } // between paid runs: keep the last result
-    if (skip || wait) { status.push({ id: src.id, name: src.name, group: src.lane, ok: false, off: true, count: 0, ms: 0, error: skip || 'Waiting for its next run', lastOk: prev?.lastOk || null }); continue; }
-    const social = ['bluesky', 'mastodon', 'grok'].includes(src.kind);
+    const social = ['bluesky', 'mastodon'].includes(src.kind);
     let kept = 0;
     const parsed = (items || []).length;
     for (const raw of items || []) {
@@ -306,7 +238,7 @@ async function collectNews(prevStatus) {
       ok: !error && parsed > 0,
       count: kept,
       ms,
-      error: error || (parsed ? '' : src.kind === 'grok' ? 'no matching posts this run' : 'feed returned no items'),
+      error: error || (parsed ? '' : 'feed returned no items'),
       lastOk: !error && parsed > 0 ? new Date(now).toISOString() : prev?.lastOk || null,
     });
   }
@@ -399,7 +331,7 @@ const SIGNALS = {
 
   // GDELT: Global Database of Events, Language and Tone. Share of world news coverage mentioning Cuba.
   async attention() {
-    const j = await getJson('https://api.gdeltproject.org/api/v2/doc/doc?query=cuba&mode=timelinevol&format=json&timespan=7d', { timeout: 30000 });
+    const j = await getJson('https://api.gdeltproject.org/api/v2/doc/doc?query=cuba&mode=timelinevol&format=json&timespan=7d', { timeout: 45000 });
     const data = j.timeline?.[0]?.data || [];
     const points = data
       .map((d) => {

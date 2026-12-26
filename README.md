@@ -5,7 +5,7 @@ A static web page that watches Cuba through public data:
 - **Aircraft.** Live positions over and around the island from ADS-B (Automatic Dependent Surveillance-Broadcast, the signal aircraft transmit about themselves), with military and Cuban-registered aircraft marked.
 - **News wire.** Cuban independent press, Cuban state media, world press and official statements, side by side.
 - **Flash.** Recent items that match alert keywords such as strike, warship, evacuation or nationwide blackout.
-- **Unverified chatter.** Telegram, Bluesky, Mastodon, Reddit and, with a Grok key, X.
+- **Unverified chatter.** Telegram, Bluesky, Mastodon and, through the relay with a Grok key, X.
 - **Signals.** Internet connectivity, share of world news attention, prediction markets, earthquakes, weather.
 - **Source health.** Which sources answered at the last run.
 
@@ -23,15 +23,9 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 2. Settings, Pages, Build and deployment, Source: choose **GitHub Actions**.
 3. Actions tab: open "Collect and deploy" and press "Run workflow". The site address appears in the run summary.
 
-## Optional: live X posts through Grok
+## Live aircraft and X posts: the relay
 
-X has no free feed. With an xAI API key the collector asks Grok to search X once an hour for posts from the key accounts and for unconfirmed reports.
-
-1. Create a key at https://console.x.ai (API keys).
-2. In the repository: Settings, Secrets and variables, Actions, New repository secret. Name `XAI_API_KEY`, value the key.
-3. Optional repository variables on the same page: `XAI_EVERY_MIN` (minutes between Grok runs, default 60), `XAI_MODEL`, `XAI_BASE_URL`.
-
-Each Grok run is two paid requests. Watch the spend in the xAI console and raise `XAI_EVERY_MIN` if it is too high.
+`relay/worker.js` is a small Cloudflare Worker (free plan). It serves live aircraft every 20 seconds and, when a Grok key is connected, posts from X. Grok credits are only spent when someone has the page open: the relay keeps each answer for an hour and refreshes at most 12 times a day. See `relay/README.md`. The page finds the relay through `PLANE_RELAY` in `assets/config.js`.
 
 ## Run it locally
 
@@ -47,7 +41,7 @@ Then open http://localhost:8080.
 
 ## Change the sources
 
-Edit `scripts/sources.mjs` for feeds and keywords, and `assets/directory.js` for the X accounts and outside links.
+Edit `scripts/sources.mjs` for feeds and keywords, `assets/directory.js` for the X accounts and outside links, and `X_HANDLES` in `relay/worker.js` for the accounts Grok searches.
 
 ## Credits
 

@@ -1,23 +1,36 @@
-# Optional aircraft relay
+# Relay
 
-Without this, the page shows an aircraft snapshot that the collector refreshes every 5 to 20 minutes. With this relay the page gets live positions every 20 seconds.
+A small Cloudflare Worker (the free plan is enough) that gives the page two things it cannot get by itself:
 
-In the Cloudflare dashboard:
+- `/cuba`: live aircraft every 20 seconds. Without the relay the page shows a snapshot that is 5 to 20 minutes old.
+- `/x`: posts from X, found by Grok (the xAI API). Needs a Grok key. Credits are only spent when someone has the page open. Each answer is kept for an hour, and there are at most 12 refreshes a day.
 
-1. Create a free account at https://dash.cloudflare.com.
-2. Workers and Pages, Create, Worker. Name it, for example `cuba-planes`. Deploy the starter.
-3. Edit code: replace everything with the contents of `worker.js` from this folder. Deploy.
-4. Copy the worker's address, for example `https://cuba-planes.your-name.workers.dev`.
-5. In `assets/config.js`, set `PLANE_RELAY` to that address and commit.
+## Set up
 
-Or from a terminal in this folder, after creating the account:
+From a terminal in this folder, with a free Cloudflare account:
 
 ```bash
 npx wrangler login
 ```
 
 ```bash
+npx wrangler kv namespace create X_CACHE
+```
+
+Put the id that command prints into `wrangler.toml`, then:
+
+```bash
 npx wrangler deploy
 ```
 
-Open `<worker address>/cuba` in a browser to check it: you should see a list starting with `{"now":`.
+```bash
+npx wrangler secret put XAI_API_KEY
+```
+
+The last command asks for the Grok key (from https://console.x.ai) and stores it encrypted at Cloudflare. It never goes in this repository or in the page.
+
+Then set `PLANE_RELAY` in `assets/config.js` to the worker's address.
+
+## Settings
+
+Optional plain variables in `wrangler.toml` under `[vars]`: `X_TTL_MIN` (minutes an answer is kept, default 60), `X_DAILY_MAX` (refreshes a day, default 12), `XAI_MODEL`, `XAI_BASE_URL`.

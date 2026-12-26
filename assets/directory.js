@@ -1,4 +1,5 @@
-// Hand-kept lists. X (formerly Twitter) offers no free feed, so these open on X.
+// Hand-kept lists. Each account opens on X. Live posts come through the relay (relay/worker.js),
+// which asks Grok about the ten handles listed there.
 // Handles change: check each one, and edit this file to add or remove accounts.
 
 export const ACCOUNTS = [
@@ -59,5 +60,3 @@ export const LINKS = [
   ['National Hurricane Center', 'https://www.nhc.noaa.gov/', 'Atlantic storm outlook'],
 ];
 
-// The accounts whose posts the collector asks Grok for (the X search tool takes at most 10 handles).
-export const X_PRIORITY = ['DiazCanelB', 'BrunoRguezP', 'CubaMINREX', 'CarlosFdeCossio', 'SecRubio', 'WHAAsstSecty', 'USEmbCuba', 'Southcom', '14ymedio', 'MarioJPenton'];

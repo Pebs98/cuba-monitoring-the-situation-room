@@ -3,13 +3,14 @@ import { $, h, link, getJson, ago, since, havanaTime, num } from './util.js';
 import { lineChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { ACCOUNTS, LINKS } from './directory.js';
+import { PLANE_RELAY } from './config.js';
 
 const LANES = { independent: 'Independent', state: 'State media', world: 'World press', official: 'Official', accounts: 'X account', rumor: 'Unverified' };
 const TAG_LABEL = { military: 'Military', power: 'Power grid', unrest: 'Unrest', internet: 'Internet', migration: 'Migration', sanctions: 'Sanctions', diplomacy: 'Diplomacy', aviation: 'Aviation' };
 const WMO = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 80: 'Showers', 81: 'Showers', 82: 'Violent showers', 95: 'Thunderstorm', 96: 'Thunderstorm, hail', 99: 'Thunderstorm, hail' };
 
-const state = { news: null, signals: null, status: null, planes: null, lane: 'all', tag: 'all', q: '', small: false, chatter: 'all' };
-const CHATTER = [['all', 'All'], ['grok', 'X'], ['telegram', 'Telegram'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['rss', 'Press and Reddit']];
+const state = { news: null, signals: null, status: null, planes: null, x: null, lane: 'all', tag: 'all', q: '', small: false, chatter: 'all' };
+const CHATTER = [['all', 'All'], ['grok', 'X'], ['telegram', 'Telegram'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['rss', 'Press']];
 
 // ---------- clocks ----------
 
@@ -90,6 +91,15 @@ function renderSignalTiles() {
 
 // ---------- news ----------
 
+// Collector items plus X posts from the relay, newest first.
+function allItems() {
+  const base = state.news?.items || [];
+  const x = state.x;
+  if (!x || (!x.accounts?.length && !x.chatter?.length)) return base;
+  const post = (p, lane) => ({ id: p.url, title: p.text, url: p.url, sourceName: `@${p.handle}`, lane, lang: 'mul', ts: p.ts, summary: '', tags: [], flash: false, kind: 'grok', major: true });
+  return [...base, ...(x.accounts || []).map((p) => post(p, 'accounts')), ...(x.chatter || []).map((p) => post(p, 'rumor'))].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+}
+
 function itemNode(it, { showLane = true } = {}) {
   return h('li', { class: `item lane-${it.lane}${it.flash ? ' is-flash' : ''}` },
     h('time', { datetime: it.ts, title: havanaTime(it.ts) }, ago(it.ts)),
@@ -107,7 +117,7 @@ function itemNode(it, { showLane = true } = {}) {
 }
 
 function renderWire() {
-  const items = state.news?.items || [];
+  const items = allItems();
   const q = state.q.trim().toLowerCase();
   const list = items.filter(
     (i) =>
@@ -135,17 +145,22 @@ function renderWire() {
   $('#rumor-empty').textContent = !state.news
     ? 'Waiting for the first collector run.'
     : state.chatter === 'grok'
-      ? 'No X posts yet. They appear once a Grok key is connected.'
+      ? state.x?.off || !PLANE_RELAY ? 'X posts are off. They need the relay with a Grok key.' : state.x ? 'Grok found no unconfirmed reports on X at the last check.' : 'Asking the relay for posts from X.'
       : 'Nothing collected from this source yet. Check source health below.';
 
   const posts = items.filter((i) => i.lane === 'accounts').slice(0, 40);
   $('#x-posts').replaceChildren(...posts.map((i) => itemNode(i, { showLane: false })));
-  const grok = state.status?.sources?.find((x) => x.id === 'x-accounts');
-  $('#x-note').textContent = posts.length
-    ? 'Latest posts about Cuba from the first ten accounts below, fetched through Grok search. Open a post to confirm its wording.'
-    : grok && !grok.off
-      ? 'No recent posts about Cuba from these accounts were found at the last check.'
-      : 'X offers no free feed. Live posts appear here once a Grok key is connected. Until then, each account opens on X.';
+  const x = state.x;
+  const extra = x?.capped ? " Today's refresh limit is reached." : x?.error ? ` The last refresh failed (${x.error}).` : '';
+  $('#x-note').textContent = !PLANE_RELAY
+    ? 'X offers no free feed, so each account opens on X. Live posts need the relay with a Grok key.'
+    : !x
+      ? 'Asking the relay for posts from X. This can take a minute.'
+      : x.off
+        ? `Live posts are off: ${x.off}. Each account opens on X.`
+        : posts.length
+          ? `Posts about Cuba from ten of the accounts below, found by Grok search ${since(x.fetched || x.at)}. Open a post to confirm its wording. Refreshed at most once an hour, and only while someone has this page open.${extra}`
+          : `No recent posts about Cuba from these accounts at the last check.${extra}`;
 }
 
 function setupFilters() {
@@ -296,6 +311,17 @@ async function load() {
   renderHealth();
 }
 
+// X posts: the relay only spends Grok credits when a page asks, and at most once an hour.
+async function loadX() {
+  if (!PLANE_RELAY || document.hidden) return;
+  try {
+    state.x = await getJson(`${PLANE_RELAY.replace(/\/$/, '')}/x`, { timeout: 170000, cache: 'default' });
+  } catch {
+    state.x = state.x || { off: 'the relay did not answer', accounts: [], chatter: [] };
+  }
+  renderWire();
+}
+
 let planes = null;
 tickClock();
 setInterval(tickClock, 1000);
@@ -309,6 +335,8 @@ planes = initPlanes({
   },
 });
 load();
+loadX();
+setInterval(loadX, 10 * 60000);
 setInterval(() => !document.hidden && load(), 60000);
 setInterval(() => { renderNewsTiles(); renderHealth(); }, 30000);
 document.addEventListener('visibilitychange', () => !document.hidden && load());
