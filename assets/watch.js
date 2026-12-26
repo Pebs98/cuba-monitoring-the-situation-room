@@ -274,8 +274,8 @@ function inside({ list, internet, now }) {
   return out;
 }
 
-// The markets watched for sharp moves: the three most traded. The collector lists them in that order.
-export const watchedMarkets = (all) => all.slice(0, 3);
+// The markets watched for sharp moves and large bets: the same three the page charts.
+export const watchedMarkets = (all) => chartedMarkets(all);
 
 // Sharp moves: the largest change within any one hour, per market, over the past day.
 // Returns [{ ts, from, to, delta, held, question, url }], newest first. Moves under 4 points are ignored,

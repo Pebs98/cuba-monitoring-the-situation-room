@@ -47,4 +47,4 @@ Edit `scripts/sources.mjs` for feeds and keywords, `assets/directory.js` for the
 ## Credits
 
 Aircraft data: adsb.fi, with adsb.lol (Open Database License) as backup. Coastlines: Natural Earth. Map library: Leaflet.
-Signals: IODA at Georgia Tech, GDELT, Polymarket, US Geological Survey, Open-Meteo, US National Hurricane Center.
+Signals: IODA at Georgia Tech, Polymarket, the Federal Aviation Administration, USNI News, and the travel advice services of the United States, United Kingdom, Canada and Germany.
