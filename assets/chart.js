@@ -4,6 +4,8 @@ import { h } from './util.js';
 
 const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
 const stamp = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
+const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
 
 function niceTicks(min, max, count = 3) {
   const span = max - min || 1;
@@ -50,8 +52,6 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     // x labels: one per day at Havana midnight, or every few hours when the span is a single day
     const seenDays = new Set();
     let lastX = -99;
-    const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
-    const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
     for (const [t] of points) {
       const d = span === 'hours' ? hour.format(new Date(t)).slice(0, 2) : span === 'months' ? month.format(new Date(t)) : day.format(new Date(t));
       if (seenDays.has(d)) continue;

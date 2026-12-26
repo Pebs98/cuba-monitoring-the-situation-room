@@ -74,14 +74,25 @@ export function topicsOf(item) {
   return Object.keys(TOPIC).filter((k) => TOPIC[k].test(text));
 }
 
+// Items that can form a story. The collector publishes only these, so the page does not download the rest.
+export const countsAsPress = (i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false;
+
 // Press and official items from the past two days that bear on the question, grouped into stories.
+// The page asks again on every aircraft update, and grouping is the slow part. The answer depends only
+// on the list and on which items are under two days old, so it is kept until the caller passes another
+// list or the oldest item in it passes two days.
+let kept = { items: null, from: 0, until: 0, list: [] };
 export function relevantStories(items, now) {
+  if (items === kept.items && now >= kept.from && now < kept.until) return kept.list;
   const press = items
-    .filter((i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false && now - Date.parse(i.ts) < 48 * H)
+    .filter((i) => countsAsPress(i) && now - Date.parse(i.ts) < 48 * H)
     .map((i) => ({ ...i, topics: topicsOf(i) }))
     .filter((i) => i.topics.length)
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
-  return stories(press).map((s) => ({ ...s, topics: [...new Set(s.items.flatMap((i) => i.topics))] }));
+  const list = stories(press).map((s) => ({ ...s, topics: [...new Set(s.items.flatMap((i) => i.topics))] }));
+  const oldest = press.length ? Date.parse(press[press.length - 1].ts) : Infinity;
+  kept = { items, from: now, until: oldest + 48 * H, list };
+  return list;
 }
 
 // ---------- patterns the rules look for ----------
@@ -248,17 +259,17 @@ export function marketMoves(markets, now) {
   return out.sort((a, b) => b.ts - a.ts);
 }
 
-function market({ markets, now }) {
+function market({ markets, moves, now }) {
   const all = markets?.items || [];
   const m = all.find((x) => /\b(strike|invade|invasion|military (clash|action)|attack)\b/i.test(x.question)) || null;
-  const out = { id: 'market', name: 'Market odds', evidence: [], notes: [], market: m, others: all.filter((x) => x !== m).slice(0, 4) };
+  const out = { id: 'market', name: 'Market odds', evidence: [], notes: [], market: m };
   if (!m) {
     out.state = 'unknown';
     out.line = 'No open market on a strike found.';
     return out;
   }
   const c = m.change24;
-  const recent = marketMoves(markets, now).filter((x) => now - x.ts < 6 * H);
+  const recent = moves.filter((x) => now - x.ts < 6 * H);
   const jump = recent.reduce((best, x) => (!best || x.delta > best.delta ? x : best), null);
   out.state = m.prob >= 50 || (c != null && c >= 20) || (jump && jump.delta >= 15) ? 'alarm' : m.prob >= 15 || (c != null && Math.abs(c) >= 5) || recent.some((x) => Math.abs(x.delta) >= 5) ? 'changed' : 'normal';
   out.line = `${m.question} ${m.prob}%${c ? `, ${c > 0 ? 'up' : 'down'} ${Math.abs(c)} points in 24 hours` : ''}.`;
@@ -274,7 +285,9 @@ export function assess(inputs) {
   const now = inputs.now;
   const list = relevantStories(inputs.items || [], now);
   const net = inputs.signals?.internet?.series?.find((s) => s.source === 'bgp') || inputs.signals?.internet?.series?.[0] || null;
-  const ctx = { ...inputs, list, internet: net, markets: inputs.signals?.markets };
+  const markets = inputs.signals?.markets;
+  const moves = marketMoves(markets, now);
+  const ctx = { ...inputs, list, internet: net, markets, moves };
   const indicators = [posture(ctx), airspace(ctx), official(ctx), diplomacy(ctx), inside(ctx), market(ctx)];
 
   const under = pick(list, (s) => PAT.underway.test(s.lead.title) && !hedged.test(s.lead.title), now, 12);
@@ -288,5 +301,5 @@ export function assess(inputs) {
       : changed.length
         ? `${plural(changed.length, 'indicator')} changed from normal: ${changed.map((i) => i.name).join(', ')}. None at alarm level.`
         : 'All six indicators read normal.';
-  return { level, why, indicators, underway: under.slice(0, 3).map(evidence), stories: list, moves: marketMoves(ctx.markets, now) };
+  return { level, why, indicators, underway: under.slice(0, 3).map(evidence), stories: list, moves };
 }
