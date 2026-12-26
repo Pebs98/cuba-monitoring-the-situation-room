@@ -5,8 +5,9 @@ A static web page that tracks signs of a United States attack on Cuba, from publ
 - **Status.** One level (Quiet, Elevated, Signs of imminent action, Attack reported under way), worked out in the browser by fixed rules. No person and no AI sets it. The rules are in `assets/watch.js` and in plain words on `method.html`.
 - **Indicators.** Six readings behind the status: US military posture, airspace, official words, diplomacy, conditions inside Cuba, and market odds. Each is Normal, Changed or Alarm, with the evidence.
 - **Timeline.** Relevant events from the past two days, one line per event, marked by how many separate outlets carry it.
-- **Unverified.** A short lane of rumors and social posts.
-- **Aircraft.** A map with military aircraft prominent and civil traffic faint.
+- **On X now.** Posts shown as headline cards: Fox News, The New York Times and CNN, officials and reporters, and what is going viral, with other languages translated.
+- **Prediction markets.** Up to three charts, one large and two small.
+- **Map.** Aircraft and reported US Navy ship positions, as the page's background. It takes the full screen at the bottom of the page.
 - **Sources and method.** `method.html` explains the rules, what counts as confirmed, what the page cannot see, and which sources answered.
 
 Nothing on the page is checked by a person.

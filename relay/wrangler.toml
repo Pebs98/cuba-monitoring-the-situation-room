@@ -2,21 +2,21 @@ name = "cuba-planes"
 main = "worker.js"
 compatibility_date = "2026-06-01"
 
-# How often the relay may ask Grok for X posts. One refresh costs about 10 US cents.
+# How often the relay may ask Grok for X posts and ship reports: minutes each answer is kept,
+# refreshes a day, and refreshes in total, ever. Raise the total when you add credit.
 [vars]
-X_TTL_MIN = "120"
-X_DAILY_MAX = "6"
-# Refreshes allowed in total, ever. Raise it when you add credit. 60 is about 6 US dollars.
-X_TOTAL_MAX = "60"
+X_TTL_MIN = "60"
+X_DAILY_MAX = "10"
+X_TOTAL_MAX = "45"
 # Only this site counts as someone watching, and only it may start a paid refresh.
 ALLOWED_ORIGIN = "https://pebs98.github.io"
 # The situation brief is written from the collector's headlines at this address. It uses no search,
 # so a refresh costs a little under one US cent. Limits: minutes kept, refreshes a day, refreshes ever
-# (450 is about 3.70 US dollars; together with the X limit above that stays under 10 dollars).
+# (250 is about 2 US dollars).
 NEWS_URL = "https://pebs98.github.io/cuba-monitoring-the-situation-room/data/news.json"
 BRIEF_TTL_MIN = "30"
 BRIEF_DAILY_MAX = "36"
-BRIEF_TOTAL_MAX = "450"
+BRIEF_TOTAL_MAX = "250"
 # The repository whose collector and live feed the timer starts. Needs the GH_TOKEN secret.
 GH_REPO = "Pebs98/cuba-monitoring-the-situation-room"
 

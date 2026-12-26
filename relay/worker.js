@@ -7,8 +7,9 @@
 //                 Aircraft networks refuse requests from Cloudflare, so GitHub fetches and pushes them,
 //                 and only while /wanted says someone is watching.
 //   GET  /x       Posts from X, found by Grok (xAI API). Runs only when a page asks, so no credits are
-//                 spent while nobody is looking. Each answer is kept for X_TTL_MIN minutes (default 120),
-//                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 60).
+//                 spent while nobody is looking: news outlets, officials, what is going viral, and
+//                 reported ship positions. Each answer is kept for X_TTL_MIN minutes (default 60),
+//                 with at most X_DAILY_MAX refreshes a day (default 10) and X_TOTAL_MAX ever (default 45).
 //                 Needs XAI_API_KEY.
 //
 //   GET  /brief   A short situation summary and up to three recent events that three or more separate outlets
@@ -37,18 +38,37 @@ const fromSite = (request, env) => !env.ALLOWED_ORIGIN || request.headers.get('O
 const json = (body, maxAge = 0, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
 
+// What Grok is asked for, in one request, so the page can show posts as headlines:
+//   outlets    latest posts on the situation from three large news accounts
+//   officials  posts from government and reporter accounts
+//   viral      what is spreading on X in the past 10 hours
+//   ships      US Navy and Coast Guard ships reported near Cuba, with the words that give the position
+const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN'];
+const PLACES_FOR_SHIPS = ['Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
+
 async function askGrok(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
-  const from_date = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-  const item = '{"handle": "account handle without @", "text": "the post text, verbatim, in its original language, at most 280 characters", "url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time"}';
+  const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  const post =
+    '{"handle": "account handle without @", "name": "display name", "text": "the post text, verbatim, in its original language, at most 280 characters", ' +
+    '"lang": "two-letter language code of the post", "text_en": "a faithful English translation if the post is not in English, otherwise null", ' +
+    '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time", "likes": number or null, "reposts": number or null, "views": number or null}';
   const prompt =
-    'Use X search for two lists about Cuba.\n' +
-    `1. "accounts": posts from the last 24 hours by these accounts that concern Cuba or United States policy toward Cuba: ${X_HANDLES.map((x) => '@' + x).join(', ')}. At most 15, newest first.\n` +
-    '2. "chatter": posts from the last 6 hours reporting unconfirmed developments in or around Cuba: military movements, ships or aircraft near the island, strikes, ' +
-    'blackouts, protests, internet cuts, arrests, evacuations, airspace or flight changes. Prefer accounts that report from Cuba or track ships and aircraft. ' +
-    'Skip opinion, jokes and reposts of mainstream headlines. At most 15, newest first.\n' +
-    `Return ONLY a JSON object {"accounts": [...], "chatter": [...]}, with no prose and no code fence. Each item: ${item}. ` +
-    'Never invent, merge or paraphrase a post. An empty list is fine.';
+    'Use X search. The subject is the standoff between the United States and Cuba and the possibility of a US military attack on Cuba. Return four lists.\n' +
+    `1. "outlets": for each of @${X_OUTLETS.join(', @')}, its 1 or 2 most recent posts about this subject from the last 24 hours.\n` +
+    `2. "officials": posts about this subject from the last 24 hours by these accounts: ${X_HANDLES.map((x) => '@' + x).join(', ')}. At most 10, newest first.\n` +
+    '3. "viral": the posts about this subject that spread most widely on X in the last 10 hours, judged by reposts, likes and views, from any account. At most 6, most widely spread first. ' +
+    'Skip jokes and pure opinion with no claim of fact.\n' +
+    '4. "ships": US Navy or US Coast Guard ships reported near Cuba in the last 48 hours. One entry per ship per report, at most 8. Each: ' +
+    '{"name": "ship name, or a description such as unnamed destroyer", "type": "kind of ship", ' +
+    `"near": "the place the report names, exactly one of: ${PLACES_FOR_SHIPS.join(', ')}; or null if the report names none of them", ` +
+    '"distance_nm": distance from that place in nautical miles if the report states one (convert kilometres or miles), otherwise null, ' +
+    '"bearing": "N, NE, E, SE, S, SW, W or NW of that place if the report says, otherwise null", ' +
+    '"quote": "the exact words from the post that give the position", "url": "link to the post", "posted_at": "ISO 8601 UTC time", "handle": "account that posted it"}. ' +
+    'Never guess a position: if a report only says "off Cuba", set near to null.\n' +
+    `Every post in lists 1 to 3 has this shape: ${post}\n` +
+    'Return ONLY a JSON object {"outlets": [...], "officials": [...], "viral": [...], "ships": [...]}, with no prose and no code fence. ' +
+    'Never invent, merge or paraphrase a post, and never invent a number. An empty list is fine.';
   let err = 'no model tried';
   for (const model of env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))]) {
     const res = await fetch(`${base}/responses`, {
@@ -66,24 +86,41 @@ async function askGrok(env, lastModel) {
     const m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Grok did not return a list');
     const parsed = JSON.parse(m[0]);
-    const clean = (list) =>
+    const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+    const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
+    const when = (v) => new Date(Date.parse(v) || Date.now()).toISOString();
+    const xUrl = (u, handle) => (/^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+/.test(u || '') ? u : `https://x.com/${handle}`);
+    const posts = (list, max) =>
       (Array.isArray(list) ? list : [])
         .filter((p) => p && p.text && p.handle)
-        .slice(0, 20)
+        .slice(0, max)
         .map((p) => {
-          const handle = String(p.handle).replace(/^@/, '').slice(0, 30);
+          const handle = str(p.handle, 30).replace(/^@/, '');
+          const lang = str(p.lang, 5).toLowerCase() || 'en';
           return {
-            handle,
-            text: String(p.text).replace(/\s+/g, ' ').trim().slice(0, 320),
-            url: /^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+/.test(p.url || '') ? p.url : `https://x.com/${handle}`,
-            ts: new Date(Date.parse(p.posted_at) || Date.now()).toISOString(),
+            handle, name: str(p.name, 60) || handle, text: str(p.text, 320), lang,
+            text_en: lang !== 'en' && p.text_en ? str(p.text_en, 400) : null,
+            url: xUrl(p.url, handle), ts: when(p.posted_at), likes: count(p.likes), reposts: count(p.reposts), views: count(p.views),
           };
         });
-    return { accounts: clean(parsed.accounts), chatter: clean(parsed.chatter), model, usage: j.usage || null };
+    const ships = (Array.isArray(parsed.ships) ? parsed.ships : [])
+      .filter((x) => x && x.name && x.quote)
+      .slice(0, 8)
+      .map((x) => {
+        const handle = str(x.handle, 30).replace(/^@/, '');
+        const d = Number(x.distance_nm);
+        return {
+          name: str(x.name, 60), type: str(x.type, 60),
+          near: PLACES_FOR_SHIPS.includes(x.near) ? x.near : null,
+          distance_nm: Number.isFinite(d) && x.distance_nm !== null && d >= 0 && d <= 600 ? Math.round(d) : null,
+          bearing: ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'].includes(x.bearing) ? x.bearing : null,
+          quote: str(x.quote, 260), url: /^https:\/\//.test(x.url || '') ? x.url : handle ? `https://x.com/${handle}` : null, ts: when(x.posted_at), handle,
+        };
+      });
+    return { outlets: posts(parsed.outlets, 6), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), ships, model, usage: j.usage || null };
   }
   throw new Error(err);
 }
-
 
 // ---------- situation brief ----------
 
@@ -179,7 +216,7 @@ async function askBrief(env, pack, lastModel) {
   throw new Error(err);
 }
 
-// Ask GitHub to start a workflow. Returns the HTTP status (204 means started).
+// Ask GitHub to start a workflow. Returns the HTTP status (204 means started) and, on refusal, GitHub's reason.
 async function startWorkflow(env, file) {
   try {
     const res = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/${file}/dispatches`, {
@@ -187,9 +224,10 @@ async function startWorkflow(env, file) {
       headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'cuba-situation-room-relay/1.0', 'Content-Type': 'application/json' },
       body: JSON.stringify({ ref: 'main' }),
     });
-    return res.status;
+    const note = res.ok ? '' : String((await res.json().catch(() => ({}))).message || '').slice(0, 160);
+    return { status: res.status, note };
   } catch {
-    return 0;
+    return { status: 0, note: 'could not reach GitHub' };
   }
 }
 
@@ -237,17 +275,17 @@ export class Hub {
     if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
     if (url.pathname === '/health') {
       const t = (await this.storage.get('trig')) || {};
-      return json({ timer: this.env.GH_TOKEN && this.env.GH_REPO ? 'on' : 'off', collectStarted: t.collect || null, collectAnswer: t.collectAnswer ?? null, liveStarted: t.live || null, liveAnswer: t.liveAnswer ?? null, lastTick: t.tick || null });
+      return json({ timer: this.env.GH_TOKEN && this.env.GH_REPO ? 'on' : 'off', collectStarted: t.collect || null, collectAnswer: t.collectAnswer ?? null, collectNote: t.collectNote || '', liveStarted: t.live || null, liveAnswer: t.liveAnswer ?? null, lastTick: t.tick || null });
     }
     return new Response('Use /cuba, /wanted, /x, /brief or /health', { status: 404 });
   }
 
   async xPosts(mayRefresh) {
     const env = this.env;
-    const ttl = setting(env.X_TTL_MIN, 120) * 60000;
-    const dailyMax = setting(env.X_DAILY_MAX, 6);
-    const totalMax = setting(env.X_TOTAL_MAX, 60);
-    const cached = (await this.storage.get('x')) || { at: 0, accounts: [], chatter: [] };
+    const ttl = setting(env.X_TTL_MIN, 60) * 60000;
+    const dailyMax = setting(env.X_DAILY_MAX, 10);
+    const totalMax = setting(env.X_TOTAL_MAX, 45);
+    const cached = (await this.storage.get('x')) || { at: 0, outlets: [], officials: [], viral: [], ships: [] };
     const now = Date.now();
     if (now - cached.at < ttl || !mayRefresh) return cached;
     if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
@@ -286,7 +324,7 @@ export class Hub {
     if (env.GH_TOKEN && env.GH_REPO) {
       if (now - (t.collect || 0) >= 4.5 * 60000) {
         t.collect = now;
-        t.collectAnswer = await startWorkflow(env, 'collect.yml');
+        ({ status: t.collectAnswer, note: t.collectNote } = await startWorkflow(env, 'collect.yml'));
       }
       const wantedAt = this.wantedAt || (await this.storage.get('wantedAt')) || 0;
       if (!this.planes.now) this.planes = (await this.storage.get('planes')) || this.planes;
@@ -294,7 +332,7 @@ export class Hub {
       const feedSilent = now - this.planes.now > 90000;
       if (watching && feedSilent && now - (t.live || 0) >= 3 * 60000) {
         t.live = now;
-        t.liveAnswer = await startWorkflow(env, 'live.yml');
+        ({ status: t.liveAnswer, note: t.liveNote } = await startWorkflow(env, 'live.yml'));
       }
     }
     await this.storage.put('trig', t);

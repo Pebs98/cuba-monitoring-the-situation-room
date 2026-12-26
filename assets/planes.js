@@ -32,6 +32,17 @@ const PLACES = [
   { n: 'Port-au-Prince', lat: 18.58, lon: -72.29, show: 1 },
 ];
 
+// Where a ship is drawn when a report names a place. at: the place. sea: the compass direction of open
+// water from it. off: how far out to draw a ship reported simply "off" that place, in nautical miles.
+const SEA = {
+  Havana: { at: [23.14, -82.36], sea: 0, off: 12 }, Mariel: { at: [23.0, -82.76], sea: 0, off: 12 }, Matanzas: { at: [23.06, -81.57], sea: 0, off: 12 },
+  Varadero: { at: [23.2, -81.25], sea: 0, off: 12 }, Cienfuegos: { at: [22.04, -80.45], sea: 180, off: 15 }, 'Santiago de Cuba': { at: [19.96, -75.87], sea: 180, off: 12 },
+  'Guantánamo Bay': { at: [19.9, -75.15], sea: 180, off: 12 }, 'Holguín': { at: [21.1, -76.13], sea: 0, off: 15 }, 'Isla de la Juventud': { at: [21.45, -82.85], sea: 180, off: 15 },
+  'Pinar del Río': { at: [22.9, -83.7], sea: 0, off: 15 }, 'Key West': { at: [24.55, -81.8], sea: 180, off: 10 }, Miami: { at: [25.76, -80.13], sea: 90, off: 10 },
+  'Florida Straits': { at: [23.9, -81.6], sea: 0, off: 0 }, 'Windward Passage': { at: [20.0, -73.9], sea: 0, off: 0 }, 'Yucatán Channel': { at: [21.8, -85.6], sea: 0, off: 0 },
+  'Cayman Islands': { at: [19.3, -81.3], sea: 0, off: 10 }, Jamaica: { at: [18.5, -77.3], sea: 0, off: 15 }, Bahamas: { at: [24.0, -77.6], sea: 225, off: 20 },
+};
+const BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
 
 const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
@@ -96,12 +107,17 @@ const PLANE_PATH = 'M12 1.5 13.6 9 21.5 13.2V15.1L13.6 13 13.1 19 15.7 20.9V22.3
 
 export function initPlanes({ onStats }) {
   const map = L.map('map', {
-    zoomSnap: 0.25, minZoom: 4.5, maxZoom: 11, zoomControl: true, attributionControl: true,
+    zoomSnap: 0.25, minZoom: 4.5, maxZoom: 11, zoomControl: false, attributionControl: true, scrollWheelZoom: false,
     maxBounds: [[11, -98], [34, -62]], maxBoundsViscosity: 0.8,
   });
   map.attributionControl.setPrefix(false);
   map.attributionControl.addAttribution('Coastlines: Natural Earth');
-  map.fitBounds([[19.2, -85.4], [24.8, -73.6]]);
+  L.control.zoom({ position: 'bottomleft' }).addTo(map);
+  // The map fills the screen behind the page. On wide screens the list panel covers its right side,
+  // so Cuba is framed in what is left.
+  const frame = () => map.fitBounds([[19.2, -85.4], [24.8, -73.6]], { paddingTopLeft: [20, 110], paddingBottomRight: [innerWidth > 1000 ? 500 : 20, 30] });
+  frame();
+  addEventListener('resize', () => { map.invalidateSize(); });
 
   let cubaRings = [];
   let cubaVerts = [];
@@ -141,6 +157,7 @@ export function initPlanes({ onStats }) {
   }
 
   const quakeLayer = L.layerGroup().addTo(map);
+  const shipLayer = L.layerGroup().addTo(map);
   const trailLayer = L.layerGroup().addTo(map);
   const acLayer = L.layerGroup().addTo(map);
 
@@ -395,7 +412,7 @@ export function initPlanes({ onStats }) {
 
   // Between refreshes, move each live airborne marker along its heading so the picture does not freeze.
   setInterval(() => {
-    if (document.hidden) return;
+    if (document.hidden || !document.body.classList.contains('map-live')) return; // no moving parts behind the glass
     const now = Date.now();
     for (const c of craft.values()) {
       const a = c.a;
@@ -411,6 +428,37 @@ export function initPlanes({ onStats }) {
   tick();
 
   return {
+    // Ships are not tracked. Each is drawn where a report's own words put it, inside a circle that
+    // shows how loose that is. Reports that name no place are listed but not drawn.
+    setShips(list) {
+      shipLayer.clearLayers();
+      const out = [];
+      for (const s of list || []) {
+        const ref = s.near && SEA[s.near];
+        let pos = null;
+        let loose = 30;
+        if (ref) {
+          const deg = BEARINGS[s.bearing];
+          if (s.distance_nm != null && deg != null) {
+            pos = project(ref.at[0], ref.at[1], deg, s.distance_nm, 3600);
+            loose = Math.max(8, Math.round(s.distance_nm * 0.3));
+          } else if (s.distance_nm != null) {
+            pos = project(ref.at[0], ref.at[1], ref.sea, s.distance_nm, 3600);
+            loose = Math.max(12, s.distance_nm);
+          } else {
+            pos = project(ref.at[0], ref.at[1], ref.sea, ref.off, 3600);
+          }
+        }
+        if (pos) {
+          L.circle(pos, { radius: loose * 1852, className: 'ship-zone', interactive: false }).addTo(shipLayer);
+          L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(s.name)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
+            .bindTooltip(escapeHtml(`${s.name}. Reported: "${s.quote}". Position approximate, within about ${loose} nm.`), { direction: 'top', offset: [0, -8] })
+            .addTo(shipLayer);
+        }
+        out.push({ ...s, placed: !!pos, loose });
+      }
+      return out;
+    },
     setQuakes(items) {
       quakeLayer.clearLayers();
       for (const q of items || []) {

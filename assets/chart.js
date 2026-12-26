@@ -15,10 +15,10 @@ function niceTicks(min, max, count = 3) {
   return ticks;
 }
 
-export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '' } = {}) {
+export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '', height = 150 } = {}) {
   const draw = () => {
     const W = Math.max(240, box.clientWidth);
-    const H = 150;
+    const H = height;
     const m = { t: 10, r: 56, b: 20, l: 46 };
     if (!points || points.length < 2) {
       box.replaceChildren(h('p', { class: 'empty' }, 'No data yet.'));

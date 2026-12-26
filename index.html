@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cuba attack watch</title>
-<meta name="description" content="Tracks signs of a United States attack on Cuba from public sources: military aircraft, airspace, official statements, diplomacy, conditions inside Cuba and market odds, with a timeline of confirmed events.">
+<meta name="description" content="Tracks signs of a United States attack on Cuba from public sources: posts from news outlets and officials on X, prediction markets, a timeline of confirmed events, and a map of aircraft and reported ship positions.">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -14,38 +14,50 @@
 </head>
 <body>
 
-<header class="mast">
+<!-- The map of aircraft and reported ships sits behind the whole page. It takes the full screen at the bottom. -->
+<div id="map" class="dim-civil" aria-label="Map of aircraft and reported ship positions around Cuba"></div>
+<div class="veil" aria-hidden="true"></div>
+
+<header class="mast glass">
   <a class="name" href="./">Cuba attack watch</a>
   <p class="tag">Signs of a United States attack on Cuba, from public sources.</p>
   <nav class="meta" aria-label="Page">
     <span>Havana <b id="clock-havana">--:--</b></span>
     <a href="#timeline">Timeline</a>
-    <a href="#aircraft">Aircraft</a>
+    <a href="#aircraft">Map</a>
     <a href="method.html">Sources and method</a>
   </nav>
 </header>
 
-<p id="stale" class="stale" hidden></p>
+<p id="stale" class="stale glass" hidden></p>
 
 <main>
-  <section class="status" id="status" data-level="" aria-labelledby="level">
-    <p class="label">Status</p>
-    <h1 id="level">Reading the indicators…</h1>
-    <p id="why" class="why"></p>
+  <section class="statusbar glass" id="status" data-level="" aria-label="Status">
+    <p class="line"><span class="label">Status</span> <b id="level">Reading…</b> <span id="why"></span> <a href="#indicators">See the six indicators</a></p>
+    <p class="ai" id="ai" hidden><span id="brief-summary"></span> <span class="by" id="brief-note"></span></p>
     <p id="asof" class="asof"></p>
-    <div class="ai" id="ai" hidden>
-      <p id="brief-summary"></p>
-      <p class="by" id="brief-note"></p>
-    </div>
   </section>
 
-  <section id="indicators" aria-labelledby="h-ind">
-    <div class="shead"><h2 id="h-ind">Indicators</h2><p>Six things that would change before or during an attack. Open a row for the evidence. <a href="method.html#rules">How each is judged</a></p></div>
-    <div id="ind-list" class="inds"></div>
+  <section id="x" aria-labelledby="h-x">
+    <div class="shead glass"><h2 id="h-x">On X now</h2><p id="x-note">Asking for the latest posts. This can take a minute.</p></div>
+    <div id="x-outlets" class="outlets"></div>
+    <h3 class="sub glass" id="h-viral" hidden>Going viral in the past 10 hours</h3>
+    <div id="x-viral" class="tweets"></div>
+    <h3 class="sub glass" id="h-off" hidden>Officials and reporters</h3>
+    <div id="x-officials" class="tweets"></div>
+  </section>
+
+  <section id="markets" class="panel glass" aria-labelledby="h-mkt">
+    <div class="shead"><h2 id="h-mkt">Prediction markets</h2><p>Chance of yes over the past 7 days, from people betting real money on Polymarket. Thin markets swing on rumor.</p></div>
+    <div class="mk">
+      <div id="mk-big" class="mk-big"></div>
+      <div id="mk-small" class="mk-small"></div>
+    </div>
+    <p id="mk-empty" class="empty" hidden>No open market on this found.</p>
   </section>
 
   <div class="two">
-    <section id="timeline" aria-labelledby="h-time">
+    <section id="timeline" class="panel glass" aria-labelledby="h-time">
       <div class="shead">
         <h2 id="h-time">Timeline</h2>
         <p>Events that bear on the question, one line per event, newest first. Times are Havana time.</p>
@@ -55,49 +67,43 @@
       <p id="time-empty" class="empty" hidden></p>
     </section>
 
-    <aside id="unverified" aria-labelledby="h-unv">
-      <div class="shead">
-        <h2 id="h-unv">Unverified</h2>
-        <p>Rumors and social posts. Leads to check, not facts.</p>
-      </div>
-      <ul id="unv-list" class="unv"></ul>
-      <p id="unv-empty" class="empty" hidden></p>
+    <aside id="indicators" class="panel glass" aria-labelledby="h-ind">
+      <div class="shead"><h2 id="h-ind">Indicators</h2><p>Six things that would change before or during an attack. <a href="method.html#rules">How each is judged</a></p></div>
+      <div id="ind-list" class="inds"></div>
     </aside>
   </div>
 
-  <section id="aircraft" aria-labelledby="h-air">
-    <div class="shead">
-      <h2 id="h-air">Aircraft</h2>
+  <section id="aircraft" class="stage" aria-labelledby="h-air">
+    <div class="stage-head glass">
+      <h2 id="h-air">Aircraft and ships</h2>
       <p id="map-status" class="status-line">Loading aircraft data…</p>
+      <ul class="legend" aria-label="Map legend">
+        <li><span class="dot dot-mil"></span>Military aircraft</li>
+        <li><span class="dot dot-cuban"></span>Cuban-registered</li>
+        <li><span class="dot dot-civil"></span>Civil</li>
+        <li><span class="dot dot-ship"></span>Ship, as reported</li>
+      </ul>
     </div>
-    <div class="air">
-      <div class="mapwrap">
-        <div id="map" class="dim-civil" aria-label="Map of aircraft positions around Cuba"></div>
-        <div id="ac-card" class="card" hidden></div>
-        <ul class="legend" aria-label="Map legend">
-          <li><span class="dot dot-mil"></span>Military</li>
-          <li><span class="dot dot-cuban"></span>Cuban-registered</li>
-          <li><span class="dot dot-civil"></span>Civil</li>
-          <li><span class="dot dot-emergency"></span>Emergency code</li>
-        </ul>
+    <div class="stage-side glass">
+      <h3>Ships reported near Cuba</h3>
+      <ul id="ship-list" class="ships"></ul>
+      <p id="ship-note" class="fine">Ships are not tracked. Each position comes from the words of a post or report and is approximate.</p>
+      <h3>Aircraft <label class="check"><input id="show-civil" type="checkbox"> include civil</label></h3>
+      <div class="tablewrap">
+        <table class="actable">
+          <thead><tr><th>Callsign</th><th>Type</th><th class="n">Alt, ft</th><th class="n">kt</th><th>Position</th></tr></thead>
+          <tbody id="ac-rows"></tbody>
+        </table>
+        <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
       </div>
-      <div class="aside">
-        <label class="check"><input id="show-civil" type="checkbox"> Show civil traffic in full</label>
-        <div class="tablewrap">
-          <table class="actable">
-            <thead><tr><th>Callsign</th><th>Type</th><th class="n">Altitude, ft</th><th class="n">Speed, kt</th><th>Position</th></tr></thead>
-            <tbody id="ac-rows"></tbody>
-          </table>
-          <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
-        </div>
-        <p id="ac-more" class="fine"></p>
-      </div>
+      <p id="ac-more" class="fine"></p>
+      <p class="fine">Aircraft positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves. Aircraft with transponders off do not appear. Rings mark 100, 200 and 300 nautical miles (nm) from Havana. Speeds are in knots (kt).</p>
     </div>
-    <p class="fine">Positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves, picked up by volunteer receivers. Cuba has few receivers, so low-flying aircraft and any aircraft with its transponder off will not appear. Rings mark 100, 200 and 300 nautical miles (nm) from Havana. Speeds are in knots (kt).</p>
+    <div id="ac-card" class="card glass" hidden></div>
   </section>
 </main>
 
-<footer class="foot">
+<footer class="foot glass">
   <p>Built from public sources by automated rules. No person checks this page, and it can be wrong or late. <a href="method.html">Sources and method</a></p>
 </footer>
 
