@@ -2,6 +2,7 @@
 
 A static web page that watches Cuba through public data:
 
+- **Situation brief.** A short AI-written summary and the three most recent events that two or more separate outlets, or an official source, reported.
 - **Aircraft.** Live positions over and around the island from ADS-B (Automatic Dependent Surveillance-Broadcast, the signal aircraft transmit about themselves), with military and Cuban-registered aircraft marked.
 - **News wire.** Cuban independent press, Cuban state media, world press and official statements, side by side.
 - **Flash.** Recent items that match alert keywords such as strike, warship, evacuation or nationwide blackout.

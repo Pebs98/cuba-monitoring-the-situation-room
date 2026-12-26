@@ -9,7 +9,7 @@ const LANES = { independent: 'Independent', state: 'State media', world: 'World 
 const TAG_LABEL = { military: 'Military', power: 'Power grid', unrest: 'Unrest', internet: 'Internet', migration: 'Migration', sanctions: 'Sanctions', diplomacy: 'Diplomacy', aviation: 'Aviation' };
 const WMO = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 80: 'Showers', 81: 'Showers', 82: 'Violent showers', 95: 'Thunderstorm', 96: 'Thunderstorm, hail', 99: 'Thunderstorm, hail' };
 
-const state = { news: null, signals: null, status: null, planes: null, x: null, lane: 'all', tag: 'all', q: '', small: false, chatter: 'all' };
+const state = { news: null, signals: null, status: null, planes: null, x: null, brief: null, lane: 'all', tag: 'all', q: '', small: false, chatter: 'all' };
 const CHATTER = [['all', 'All'], ['grok', 'X'], ['telegram', 'Telegram'], ['bluesky', 'Bluesky'], ['mastodon', 'Mastodon'], ['rss', 'Press']];
 
 // ---------- clocks ----------
@@ -353,6 +353,55 @@ async function load() {
   renderAll();
 }
 
+// ---------- situation brief ----------
+
+function renderBrief() {
+  const b = state.brief;
+  const summary = $('#brief-summary');
+  const list = $('#brief-events');
+  const empty = $('#brief-empty');
+  const note = $('#brief-note');
+  if (!PLANE_RELAY || !b || !b.summary) {
+    summary.textContent = !PLANE_RELAY
+      ? 'The brief needs the relay with a Grok key.'
+      : !b
+        ? 'Writing the brief from the latest headlines. This takes a few seconds.'
+        : b.off
+          ? `The brief is off: ${b.off}.`
+          : b.error
+            ? `The brief could not be written (${b.error}). It will try again shortly.`
+            : 'No brief yet. It is written when someone opens this page.';
+    list.replaceChildren();
+    empty.hidden = true;
+    note.textContent = '';
+    return;
+  }
+  summary.textContent = b.summary;
+  list.replaceChildren(
+    ...(b.events || []).map((e) =>
+      h('li', {},
+        link(e.url, e.text),
+        h('div', { class: 'meta' }, h('time', { datetime: e.ts, title: havanaTime(e.ts) }, since(e.ts)), ` · ${e.official ? 'Official source. ' : ''}Reported by ${e.outlets.slice(0, 4).join(', ')}${e.outlets.length > 4 ? ` and ${e.outlets.length - 4} more` : ''}`),
+      ),
+    ),
+  );
+  empty.hidden = (b.events || []).length > 0;
+  empty.textContent = 'No event in the past 24 hours was carried by two separate outlets or an official source.';
+  const stale = b.newsAt && Date.now() - b.newsAt > 2 * 3600e3;
+  note.textContent = `Written ${since(b.written || b.at)}${b.newsAt ? ` from headlines collected ${since(b.newsAt)}` : ''}${stale ? '. The collector is running late, so this may be out of date' : ''}${b.spent ? '. The Grok budget set in the relay is used up' : b.capped ? ". Today's refresh limit is reached" : b.error ? '. The last refresh failed' : ''}`;
+}
+
+// Like X posts, the brief is only written when a page asks, and kept for half an hour.
+async function loadBrief() {
+  if (!PLANE_RELAY || document.hidden) return;
+  try {
+    state.brief = await getJson(`${PLANE_RELAY.replace(/\/$/, '')}/brief`, { timeout: 90000, cache: 'default' });
+  } catch {
+    state.brief = state.brief || { off: 'the relay did not answer', summary: '', events: [] };
+  }
+  renderBrief();
+}
+
 // X posts: the relay only spends Grok credits when a page asks, and at most once every two hours.
 async function loadX() {
   if (!PLANE_RELAY || document.hidden) return;
@@ -376,13 +425,18 @@ planes = initPlanes({
     renderPlaneTiles();
   },
 });
+renderBrief();
 load();
+loadBrief();
 loadX();
+setInterval(loadBrief, 10 * 60000);
 setInterval(loadX, 10 * 60000);
+setInterval(renderBrief, 60000);
 setInterval(() => !document.hidden && load(), 60000);
 setInterval(() => { renderNewsTiles(); renderHealth(); }, 30000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   load();
+  if (!state.brief?.summary) loadBrief();
   if (!state.x) loadX();
 });

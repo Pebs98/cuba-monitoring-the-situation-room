@@ -10,6 +10,12 @@ X_DAILY_MAX = "6"
 X_TOTAL_MAX = "75"
 # Only this site counts as someone watching, and only it may start a paid refresh.
 ALLOWED_ORIGIN = "https://pebs98.github.io"
+# The situation brief is written from the collector's headlines at this address. It uses no search,
+# so a refresh costs a fraction of a cent. Limits: minutes kept, refreshes a day, refreshes ever.
+NEWS_URL = "https://pebs98.github.io/cuba-monitoring-the-situation-room/data/news.json"
+BRIEF_TTL_MIN = "30"
+BRIEF_DAILY_MAX = "36"
+BRIEF_TOTAL_MAX = "800"
 
 [[durable_objects.bindings]]
 name = "HUB"

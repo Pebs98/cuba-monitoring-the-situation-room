@@ -23,6 +23,7 @@
     </div>
   </div>
   <nav class="jump" aria-label="Sections">
+    <a href="#brief">Brief</a>
     <a href="#news">News</a>
     <a href="#x">X and chatter</a>
     <a href="#signals">Signals</a>
@@ -35,6 +36,19 @@
     <div class="when"><span id="clock-date"></span><span id="feed-status" class="status is-warn">Feeds: loading</span></div>
   </div>
 </header>
+
+<section class="panel p-brief" id="brief" aria-labelledby="h-brief">
+  <div class="phead"><h2 id="h-brief">Situation brief</h2><span id="brief-note" class="hint"></span></div>
+  <div class="brief">
+    <p id="brief-summary" class="summary">Loading the brief…</p>
+    <div>
+      <h3>Latest confirmed events</h3>
+      <ol id="brief-events" class="events"></ol>
+      <p id="brief-empty" class="empty" hidden></p>
+    </div>
+  </div>
+  <p class="fine">Written by AI (Grok) from the headlines collected on this page, not by a person. Confirmed means two or more separate outlets outside Cuban state media, or an official source, reported it. Open the linked report before relying on a line.</p>
+</section>
 
 <section class="strip" aria-label="Right now">
   <a class="tile" id="tile-flash" href="#news"><h2>Alert stories, 6 hours</h2><div class="v">…</div><p class="note"></p></a>

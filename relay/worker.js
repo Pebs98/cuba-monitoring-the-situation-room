@@ -11,6 +11,11 @@
 //                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 75).
 //                 Needs XAI_API_KEY.
 //
+//   GET  /brief   A short situation summary and the three most recent corroborated events, written by
+//                 Grok from the headlines the collector already gathered (NEWS_URL). No web or X search,
+//                 so a refresh costs a fraction of a cent. Kept for BRIEF_TTL_MIN minutes (default 30),
+//                 with at most BRIEF_DAILY_MAX a day (default 36) and BRIEF_TOTAL_MAX ever (default 800).
+//
 // If ALLOWED_ORIGIN is set, only requests from that site count as someone watching or may start a
 // paid refresh. A determined outsider can fake that, which is why the total cap exists.
 
@@ -72,6 +77,94 @@ async function askGrok(env, lastModel) {
   throw new Error(err);
 }
 
+
+// ---------- situation brief ----------
+
+// Headlines that tell the same story are grouped, so an event counts once however many outlets carry it.
+const STOP = new Set('the a an of to in on for and as at by with from is are its his her after over amid says say new de la el en los las del que y un una por con se su al es tras ante sobre para cuba cuban cubans cubano cubana eeuu ee uu us usa united states estados unidos'.split(' '));
+const keyWords = (t) => new Set(String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter((w) => w.length > 2 && !STOP.has(w)));
+function stories(items) {
+  const out = [];
+  for (const it of items) {
+    const w = keyWords(it.title);
+    const hit = out.find((c) => {
+      let same = 0;
+      for (const x of w) if (c.w.has(x)) same++;
+      return same >= 2 && same / Math.min(w.size, c.w.size) >= 0.6;
+    });
+    if (hit) hit.items.push(it);
+    else out.push({ w, items: [it] });
+  }
+  return out;
+}
+
+// What Grok may use: recent headlines for the summary, and the events that count as corroborated.
+// Corroborated means two or more separate outlets outside Cuban state media carried the story,
+// or it comes from an official source. Rumors and social posts never count.
+export function briefPack(items, now) {
+  const recent = items
+    .filter((i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false && now - Date.parse(i.ts) < 24 * 3600e3)
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const events = [];
+  for (const c of stories(recent)) {
+    const outlets = [...new Set(c.items.filter((i) => i.lane !== 'state').map((i) => i.sourceName))];
+    const official = c.items.find((i) => i.lane === 'official');
+    if (outlets.length < 2 && !official) continue;
+    // Lead with an English headline when there is one, and with the earliest report's time.
+    const lead = c.items.find((i) => i.lang === 'en') || c.items[0];
+    const first = c.items.reduce((a, b) => (Date.parse(a.ts) < Date.parse(b.ts) ? a : b));
+    events.push({ title: lead.title, url: lead.url, ts: first.ts, latest: c.items[0].ts, outlets: outlets.slice(0, 6), official: !!official });
+    if (events.length >= 30) break;
+  }
+  const headlines = recent.slice(0, 70).map((i) => ({ title: i.title, source: i.sourceName, lane: i.lane, ts: i.ts }));
+  return { events, headlines };
+}
+
+async function askBrief(env, pack, lastModel) {
+  const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
+  const hhmm = (ts) => new Date(ts).toISOString().slice(5, 16).replace('T', ' ');
+  const prompt =
+    'You write the top box of a public monitoring page about Cuba. Use ONLY the material below. Add no fact from memory, no forecast and no advice. Plain English, past or present tense, no adjectives of alarm.\n\n' +
+    '1. "summary": 3 or 4 sentences on the situation now: what is happening, what changed in the past day, and what remains unclear or disputed. Attribute contested claims to who makes them (for example "Cuban state media say").\n' +
+    '2. "events": the 3 most recent distinct events from the CORROBORATED list. Each was carried by two or more separate outlets or comes from an official source. Prefer things that happened (an order, a movement, a statement, an outage) over commentary. For each give its id and one sentence saying what happened. Newest first.\n\n' +
+    'Return ONLY a JSON object {"summary": "...", "events": [{"id": 0, "text": "..."}]}, with no prose and no code fence.\n\n' +
+    `Time now (UTC): ${hhmm(Date.now())}\n\nCORROBORATED (id | first reported, UTC | headline | carried by):\n` +
+    pack.events.map((e, i) => `${i} | ${hhmm(e.ts)} | ${e.title} | ${e.official ? 'official source; ' : ''}${e.outlets.join(', ')}`).join('\n') +
+    '\n\nRECENT HEADLINES (time UTC | source | kind | headline):\n' +
+    pack.headlines.map((h) => `${hhmm(h.ts)} | ${h.source} | ${h.lane} | ${h.title}`).join('\n');
+  let err = 'no model tried';
+  for (const model of env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))]) {
+    const res = await fetch(`${base}/responses`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.XAI_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }] }),
+    });
+    if (!res.ok) {
+      err = `xAI answered ${res.status} for model ${model}`;
+      if ([400, 404, 422].includes(res.status)) continue;
+      throw new Error(err);
+    }
+    const j = await res.json();
+    const text = j.output_text || (j.output || []).flatMap((o) => o.content || []).map((c) => c.text || '').join('');
+    const m = text.match(/\{[\s\S]*\}/);
+    if (!m) throw new Error('Grok did not return the brief');
+    const parsed = JSON.parse(m[0]);
+    const seen = new Set();
+    const events = (Array.isArray(parsed.events) ? parsed.events : [])
+      .filter((e) => e && pack.events[e.id] && e.text && !seen.has(e.id) && seen.add(e.id))
+      .slice(0, 3)
+      .map((e) => {
+        const src = pack.events[e.id];
+        // Links, times and outlet names come from the collected data, never from the model.
+        return { text: String(e.text).replace(/\s+/g, ' ').trim().slice(0, 320), ts: src.ts, url: src.url, outlets: src.outlets, official: src.official };
+      });
+    const summary = String(parsed.summary || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+    if (!summary) throw new Error('Grok returned an empty summary');
+    return { summary, events, model, usage: j.usage || null };
+  }
+  throw new Error(err);
+}
+
 export class Hub {
   constructor(state, env) {
     this.storage = state.storage;
@@ -80,6 +173,7 @@ export class Hub {
     this.wantedAt = 0;
     this.wantedSaved = 0;
     this.pendingX = null;
+    this.pendingBrief = null;
   }
 
   async fetch(request) {
@@ -111,7 +205,8 @@ export class Hub {
       return json({ ok: true, count: this.planes.ac.length });
     }
     if (url.pathname === '/x') return json(await this.xPosts(fromSite(request, this.env)), 60);
-    return new Response('Use /cuba, /wanted or /x', { status: 404 });
+    if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
+    return new Response('Use /cuba, /wanted, /x or /brief', { status: 404 });
   }
 
   async xPosts(mayRefresh) {
@@ -147,6 +242,44 @@ export class Hub {
       }
     })().finally(() => { this.pendingX = null; });
     return this.pendingX;
+  }
+
+  async brief(mayRefresh) {
+    const env = this.env;
+    const ttl = setting(env.BRIEF_TTL_MIN, 30) * 60000;
+    const dailyMax = setting(env.BRIEF_DAILY_MAX, 36);
+    const totalMax = setting(env.BRIEF_TOTAL_MAX, 800);
+    const cached = (await this.storage.get('brief')) || { at: 0, summary: '', events: [] };
+    const now = Date.now();
+    if (now - cached.at < ttl || !mayRefresh) return cached;
+    if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
+    if (!env.NEWS_URL) return { ...cached, off: 'The relay does not know where the collected headlines are' };
+    if (dailyMax <= 0 || totalMax <= 0) return { ...cached, off: 'The brief is switched off in the relay settings' };
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = cached.day === day ? cached.count || 0 : 0;
+    const total = (await this.storage.get('briefTotal')) || 0;
+    if (total >= totalMax) return { ...cached, spent: true };
+    if (count >= dailyMax) return { ...cached, capped: true };
+
+    this.pendingBrief ||= (async () => {
+      const taken = { ...cached, at: now, day, count: count + 1, error: '' };
+      await this.storage.put('brief', taken);
+      try {
+        const news = await (await fetch(env.NEWS_URL, { headers: { 'User-Agent': 'cuba-situation-room-relay/1.0' } })).json();
+        const newsAt = Date.parse(news.generatedAt) || 0;
+        const pack = briefPack(news.items || [], now);
+        if (pack.headlines.length < 5) throw new Error('too few recent headlines to write from');
+        await this.storage.put('briefTotal', total + 1); // counted only once a paid call is about to be made
+        const fresh = { ...(await askBrief(env, pack, cached.model)), at: now, written: now, newsAt, day, count: count + 1, error: '' };
+        await this.storage.put('brief', fresh);
+        return fresh;
+      } catch (e) {
+        const failed = { ...taken, at: now - ttl + 10 * 60000, error: String(e.message || e).slice(0, 160) };
+        await this.storage.put('brief', failed);
+        return failed;
+      }
+    })().finally(() => { this.pendingBrief = null; });
+    return this.pendingBrief;
   }
 }
 
