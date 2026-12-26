@@ -7,7 +7,7 @@ A static web page that tracks signs of a United States attack on Cuba, from publ
 - **Timeline.** Relevant events from the past two days, one line per event, marked by how many separate outlets carry it.
 - **On X now.** Posts shown as headline cards: Fox News, The New York Times and CNN, officials and reporters, and what is going viral, with other languages translated.
 - **Prediction markets.** Up to three charts, one large and two small.
-- **Map.** Aircraft and reported US Navy ship positions, as the page's background. It takes the full screen at the bottom of the page.
+- **Map.** Aircraft and reported US Navy ship positions, as the page's background. It takes the full screen at the bottom of the page. On a phone it is a box inside its own section instead.
 - **Sources and method.** `method.html` explains the rules, what counts as confirmed, what the page cannot see, and which sources answered.
 
 Nothing on the page is checked by a person.

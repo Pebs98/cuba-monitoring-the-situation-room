@@ -57,7 +57,6 @@ body.map-live .leaflet-control-container { opacity: 1; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 12px 40px rgba(0, 0, 0, .45);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--glass-solid); } }
-@media (max-width: 700px) { .glass { -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); background: rgba(14, 14, 16, .78); } }
 
 /* ---------- masthead and status ---------- */
 .mast { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; padding: 12px 20px; }
@@ -211,6 +210,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .tabs button:last-child { border-right-width: 1px; border-radius: 0 999px 999px 0; }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-selected="true"] { color: #000; background: var(--text); border-color: var(--text); }
+.more { font: 500 14px var(--body); color: var(--text); background: none; border: 1px solid var(--edge); border-radius: 999px; padding: 10px 18px; cursor: pointer; }
 .day { font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); padding: 20px 0 8px; border-bottom: 1px solid var(--rule); }
 .ev { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--rule); }
 .ev:last-child { border-bottom: 0; }
@@ -252,6 +252,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .src { color: var(--faint); font-size: 12.5px; }
 
 /* ---------- the map stage ---------- */
+#map-slot { display: none; }        /* used on phones only, see the end of this file */
 .stage { position: relative; min-height: 100vh; min-height: 100svh; margin-top: 30px; padding: 0 0 16px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); grid-template-rows: auto 1fr; gap: 14px; pointer-events: none; }
 .stage > * { pointer-events: auto; }
 .stage-head { grid-column: 1; grid-row: 1; justify-self: start; padding: 12px 18px; display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
@@ -423,3 +424,117 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   .leaflet-zoom-anim .leaflet-marker-icon.ac { transition: none; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .veil { transition: none; } }
+
+/* ---------- phones ----------
+   The same condition is in phone.js, which moves the map into its section. With no map behind the page
+   the panels are plain fills: blurring what is behind every panel is slow on a phone. */
+@media (max-width: 760px), (max-width: 1000px) and (pointer: coarse) {
+  :root { --glass: #101012; --r: 16px; --faint: #8f8f8f; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  body { padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(12px, env(safe-area-inset-left)); }
+  .glass { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .veil, .wide { display: none; }
+  main { gap: 14px; padding-top: 14px; }
+  section, aside { scroll-margin-top: max(10px, env(safe-area-inset-top)); }
+  .panel, .statusbar { padding: 16px; }
+  .shead p { flex-basis: 100%; }
+
+  /* masthead: clock beside the name, links in one row */
+  body:not(.doc) .mast { padding: 12px 16px 2px; gap: 2px 18px; }
+  .tag { flex-basis: 100%; }
+  .meta { gap: 0 22px; font-size: 14px; }
+  .mast .meta a { display: inline-flex; align-items: center; min-height: 44px; }
+  .mast .meta span { position: absolute; top: 14px; right: 16px; font-size: 13px; }
+
+  /* nothing smaller than 12px */
+  .statusbar .label, .meter li span, .reasons .cat, .xh, .state, .ibody h4, .totals span, .force .arms span, .sitelist h4, .accounts h3,
+  .chart .tick, .tip, th, table.actable td small, .chip, .pill, .leaflet-control-attribution, .place span, .ac span, .site span, .ship span { font-size: 12px; }
+  .ringlabel span { font-size: 11px; }
+  .statusbar .label, .xh, .state, .sitelist h4 { letter-spacing: .06em; }
+  .totals span { letter-spacing: 0; }
+
+  /* level block: topic and age on one line, the headline under them at full width */
+  .reasons li { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 10px 0; }
+  .reasons .cat { grid-area: 1 / 1; }
+  .reasons .when { grid-area: 1 / 2; }
+  .reasons li > a, .reasons li > span:not(.cat):not(.when) { grid-column: 1 / -1; }
+  .asof { line-height: 1.9; }
+
+  /* posts */
+  .tweet { padding: 14px 16px 12px; }
+  .tweet.is-big .text { font-size: 17px; }
+  .xlink { display: grid; place-items: center; width: 44px; height: 44px; margin: -4px -10px -4px 0; padding: 0; }
+  .orig summary { padding: 8px 0; }
+
+  /* tabs share the full width */
+  .tabs { width: 100%; }
+  .tabs button, #range-tabs button { flex: 1 1 auto; min-height: 42px; padding: 0 8px; font-size: 13.5px; }
+  .more { width: 100%; min-height: 46px; margin-top: 12px; }
+
+  /* markets */
+  .market.is-big .now b { font-size: 40px; }
+  .marks li { grid-template-columns: 18px minmax(0, 1fr); gap: 1px 10px; padding: 4px 0; }
+  .marks a { grid-column: 2; }
+  .trades li { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px 0; }
+  .trades li > span:not(.when) { grid-area: 2 / 1 / auto / -1; }
+  .trades .when { grid-area: 1 / 2; }
+
+  .ev { grid-template-columns: 46px minmax(0, 1fr); gap: 10px; }
+  .ev .headline { font-size: 16px; }
+
+  /* The map section: title and status, the map as a box, details of a chosen aircraft, legend, lists.
+     The box stays well short of the screen height, so there is always page left to scroll by. */
+  .stage { display: flex; flex-direction: column; gap: 12px; min-height: 0; margin-top: 14px; padding: 0; }
+  .stage-head { display: contents; }
+  .stage-head > * { order: 1; padding-inline: 4px; }
+  .stage-head > .fine { margin-top: -8px; }
+  .stage > #map-slot { order: 2; }
+  .stage > .card { order: 3; }
+  .stage-head > .legend { order: 4; }
+  .stage > .stage-side { order: 5; }
+  #map-slot { display: block; position: relative; height: 58vh; height: clamp(230px, 58svh, 520px); border: 1px solid var(--edge); border-radius: var(--r); overflow: hidden; scroll-margin-top: max(10px, env(safe-area-inset-top)); }
+  body > #map { display: none; }
+  #map { position: absolute; pointer-events: auto; }
+  .leaflet-control-container { opacity: 1; }
+  .leaflet-touch .leaflet-bar a { width: 44px; height: 44px; font-size: 22px; line-height: 44px; }
+  /* a finger needs more room than the marks themselves take */
+  .site i::after, .ship i::after, .ac-mil::after, .ac-cuban::after, .ac-emergency::after { content: ''; position: absolute; inset: -12px; }
+  .site-air i::after { inset: -11px -17px -21px; }
+  .legend { gap: 8px 18px; font-size: 13px; }
+  .legend .check, .stage-side h3 .check { min-height: 44px; font-size: 14px; }
+  .check input { width: 20px; height: 20px; margin: 0; }
+  .card { position: relative; left: auto; bottom: auto; width: auto; padding: 14px 16px; font-size: 14px; }
+  .card .x { width: 44px; height: 44px; }
+  .card p a { display: inline-block; padding: 8px 0; }
+
+  .stage-side { max-height: none; overflow: visible; padding: 16px; }
+  .stage-side h3 { align-items: center; }
+  /* the picture sits in the corner and the text runs beside and then under it */
+  .force { display: block; }
+  .force::after { content: ''; display: block; clear: both; }
+  .photo { float: left; margin: 3px 12px 8px 0; }
+  .ftext, .fname { display: block; }
+  .ftext > * + * { margin-top: 4px; }
+  .fname .kind, .ftext .src { display: block; }
+  .sites summary { padding: 11px 0; }
+  .sitelist button { display: block; width: 100%; padding: 10px 0 2px; text-align: left; font-size: 14.5px; }
+  .stage-side .tablewrap { max-height: 60vh; }
+  .actable { table-layout: fixed; }
+  .actable th { letter-spacing: 0; }
+  .actable th:nth-child(1) { width: 24%; }
+  .actable th:nth-child(2) { width: 26%; }
+  .actable th:nth-child(3) { width: 17%; }
+  .actable th:nth-child(4) { width: 10%; }
+  .actable td { padding-block: 10px; overflow-wrap: anywhere; }
+  .actable td.n { white-space: nowrap; }
+  .actable .dot { width: 7px; height: 7px; margin-right: 4px; }
+  .actable .chip { display: block; font-family: var(--body); padding: 0; border: 0; white-space: normal; }
+
+  /* method page tables: let the first column wrap so the others are not squeezed */
+  table.plain td:first-child { white-space: normal; padding-right: 10px; }
+  table.plain td, table.plain th { overflow-wrap: break-word; }
+  table.plain.health { font-size: 13px; }
+  table.plain.health th { letter-spacing: 0; }
+  table.plain.health td, table.plain.health th { padding-right: 5px; }
+  table.plain.health .pill { padding: 0 5px; margin-right: 0; }
+}

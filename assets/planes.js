@@ -2,6 +2,7 @@
 // the position signal that aircraft transmit, from community receiver networks.
 /* global L */
 import { $, h, getJson, distNm, bearing, compass, project, pointInRing, num, link } from './util.js';
+import { PHONE } from './phone.js';
 import { PLANE_RELAY } from './config.js';
 import { ROLES } from './aircraft.js';
 import { SITES, SITE_KINDS, SITE_SOURCE } from './sites.js';
@@ -112,6 +113,10 @@ const ORDER = { emergency: 0, mil: 1, cuban: 2, civil: 3 };
 const PLANE_PATH = 'M12 1.5 13.6 9 21.5 13.2V15.1L13.6 13 13.1 19 15.7 20.9V22.3L12 21.3 8.3 22.3V20.9L10.9 19 10.4 13 2.5 15.1V13.2L10.4 9Z';
 
 export function initPlanes({ onStats }) {
+  // On a phone the map is a box inside its own section, so that a finger can reach it and still scroll
+  // the page above and below it. Everywhere else it is the background of the whole page.
+  const place = () => (PHONE.matches ? $('#map-slot').append($('#map')) : document.body.prepend($('#map')));
+  place();
   const map = L.map('map', {
     zoomSnap: 0.25, minZoom: 4.5, maxZoom: 11, zoomControl: false, attributionControl: true, scrollWheelZoom: false,
     maxBounds: [[11, -98], [34, -62]], maxBoundsViscosity: 0.8,
@@ -120,9 +125,20 @@ export function initPlanes({ onStats }) {
   map.attributionControl.addAttribution('Coastlines: Natural Earth');
   L.control.zoom({ position: 'bottomleft' }).addTo(map);
   // The map fills the screen behind the page. On wide screens the list panel covers its right side,
-  // so Cuba is framed in what is left.
-  const frame = () => map.fitBounds([[19.2, -85.4], [24.8, -73.6]], { paddingTopLeft: [20, 110], paddingBottomRight: [innerWidth > 1000 ? 500 : 20, 30] });
+  // so Cuba is framed in what is left. On a phone nothing covers it.
+  const frame = () =>
+    PHONE.matches
+      ? map.fitBounds([[19.2, -85], [25.9, -74]], { padding: [2, 2] })
+      : map.fitBounds([[19.2, -85.4], [24.8, -73.6]], { paddingTopLeft: [20, 110], paddingBottomRight: [innerWidth > 1000 ? 500 : 20, 30] });
   frame();
+  // Turning a phone or resizing the window can cross from one layout to the other.
+  PHONE.addEventListener('change', () => {
+    place();
+    map.invalidateSize({ animate: false });
+    frame();
+  });
+  // On a phone the lists sit below the map, so choosing something in them scrolls back up to it.
+  const showMap = () => PHONE.matches && $('#map-slot').scrollIntoView({ block: 'start' });
   addEventListener('resize', () => { map.invalidateSize(); });
   // The wheel scrolls the page, so it does not zoom the map by itself. A trackpad pinch, or the wheel
   // with Ctrl or Command held, zooms around the pointer.
@@ -182,6 +198,9 @@ export function initPlanes({ onStats }) {
       .bindTooltip(`<b>${escapeHtml(x.n)}</b> · ${escapeHtml(SITE_KINDS[x.kind])}<br>${escapeHtml(x.note)}<br><i>Position: ${escapeHtml(SITE_SOURCE[x.src])}.</i>`, { direction: 'top', offset: [0, -8] })
       .addTo(siteLayer);
   });
+  // One description at a time, and a tap on the open map closes it: touch screens have no "mouse left".
+  const closeNotes = () => siteMarkers.forEach((m) => m.closeTooltip());
+  map.on('click', closeNotes);
   const zoomClass = () => map.getContainer().classList.toggle('zoomed', map.getZoom() >= 7.5);
   map.on('zoomend', zoomClass);
   zoomClass();
@@ -246,7 +265,10 @@ export function initPlanes({ onStats }) {
         c = { a, cls, trail: [], marker: null, line: null, over: false };
         craft.set(a.hex, c);
         c.marker = L.marker([a.lat, a.lon], { icon: iconFor(c), keyboard: false, zIndexOffset: cls === 'civil' ? 0 : 500 })
-          .on('click', () => select(a.hex))
+          .on('click', () => {
+            select(a.hex);
+            if (selected && PHONE.matches) $('#ac-card').scrollIntoView({ block: 'nearest' }); // the details sit under the map
+          })
           .addTo(acLayer);
       }
       c.a = a;
@@ -312,6 +334,12 @@ export function initPlanes({ onStats }) {
     if (c && !map.getBounds().contains([c.a.lat, c.a.lon])) map.panTo([c.a.lat, c.a.lon]);
   }
 
+  // The same, from the table.
+  function pick(hex) {
+    select(hex);
+    if (selected) showMap();
+  }
+
   function render() {
     drawTrails();
     const all = [...craft.values()].sort((x, y) => ORDER[x.cls] - ORDER[y.cls] || (x.a.call || 'zz').localeCompare(y.a.call || 'zz'));
@@ -347,7 +375,7 @@ export function initPlanes({ onStats }) {
       ...listed.map((c) => {
         const a = c.a;
         const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
-        return h('tr', { class: `row-${c.cls}${selected === a.hex ? ' is-sel' : ''}`, tabindex: 0, onclick: () => select(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), select(a.hex)) },
+        return h('tr', { class: `row-${c.cls}${selected === a.hex ? ' is-sel' : ''}`, tabindex: 0, onclick: () => pick(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), pick(a.hex)) },
           h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign'), h('small', {}, a.reg || a.hex.toUpperCase())),
           h('td', {}, a.type || h('span', { class: 'dim' }, '?'), note ? h('small', {}, note) : null),
           h('td', { class: 'n' }, a.ground ? 'ground' : a.alt != null ? num(a.alt) : '?'),
@@ -468,8 +496,13 @@ export function initPlanes({ onStats }) {
       const x = SITES[i];
       if (!x) return;
       siteLayer.addTo(map);
-      map.setView([x.lat, x.lon], Math.max(map.getZoom(), 8.5), { animate: true });
+      const zoom = Math.max(map.getZoom(), 8.5);
+      // The description opens above the site, so in the small map on a phone the site goes below the middle.
+      const up = PHONE.matches ? map.getSize().y * 0.25 : 0;
+      map.setView(map.unproject(map.project([x.lat, x.lon], zoom).subtract([0, up]), zoom), zoom, { animate: true });
+      closeNotes();
       siteMarkers[i].openTooltip();
+      showMap();
     },
     // Ships are not tracked. Each is drawn where a report's own words put it, inside a circle that
     // shows how loose that is. Reports that name no place are listed but not drawn.
