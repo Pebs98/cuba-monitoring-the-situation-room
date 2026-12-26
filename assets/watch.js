@@ -283,6 +283,8 @@ export const watchedMarkets = (all) => chartedMarkets(all);
 export function marketMoves(markets, now) {
   const out = [];
   for (const m of watchedMarkets(markets?.items || [])) {
+    // A thinly traded market jumps on a single small bet, so its moves are not counted.
+    if (m.volume24 != null && m.volume24 < 50000) continue;
     const raw = (m.hist?.d || []).filter((p) => now - p[0] < 24 * H);
     // Each price is replaced by the middle value of itself and its two neighbours on each side
     // (about 50 minutes), which removes one-off spikes from single odd trades.
