@@ -290,7 +290,6 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .force .fhead .nums { margin-top: 1px; font-size: 12.5px; }
 .force .fmore { display: flex; flex-direction: column; gap: 5px; padding: 0 0 12px 76px; }
 @media (max-width: 560px) { .force .fmore { padding-left: 0; } }
-.ftext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .photo { position: relative; display: block; width: 64px; height: 44px; border-radius: 8px; overflow: hidden; background: rgba(255, 255, 255, .06); border-bottom: 2px solid var(--alarm); }
 .is-ship .photo { border-bottom-color: var(--ship); }
 .photo svg { position: absolute; inset: 6px 5px; width: calc(100% - 10px); height: calc(100% - 12px); fill: #6a6a6a; }
@@ -359,8 +358,6 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .place { width: 0 !important; height: 0 !important; }
 .place i { position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; background: var(--faint); }
 .place span { position: absolute; left: 6px; top: -8px; white-space: nowrap; font: 11px/1.25 var(--body); color: var(--soft); text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; }
-.place em { display: block; font-style: normal; font-size: 10px; color: var(--faint); }
-.place-below span { top: 5px; left: -4px; }
 .ac { color: #c8c8c8; cursor: pointer; }
 .ac svg { width: 22px; height: 22px; display: block; fill: currentColor; stroke: #000; stroke-width: 1.4; paint-order: stroke; }
 .ac span { position: absolute; left: 22px; top: 3px; white-space: nowrap; font: 500 11px/1.35 var(--mono); color: var(--text); background: rgba(0, 0, 0, .8); padding: 0 5px; border-radius: 4px; }
@@ -374,7 +371,6 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .dim-civil .ac-civil:not(.ac-sel) svg { width: 13px; height: 13px; margin: 4.5px; }
 .trail { stroke: #fff; stroke-opacity: .7; fill: none; }
 .trail-mil { stroke: var(--alarm); stroke-opacity: .6; }
-.quake { display: none; }
 /* Fixed sites. Shapes tell the kinds apart; the colour stays quiet so aircraft and ships stand out. */
 .site i, .sk { display: block; width: 9px; height: 9px; margin: 2.5px; box-sizing: border-box; border: 1.5px solid #d6d6d6; background: #000; }
 .sk { display: inline-block; flex: none; margin: 0; }
@@ -526,9 +522,7 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   .force { display: block; }
   .force::after { content: ''; display: block; clear: both; }
   .photo { float: left; margin: 3px 12px 8px 0; }
-  .ftext, .fname { display: block; }
-  .ftext > * + * { margin-top: 4px; }
-  .fname .kind, .ftext .src { display: block; }
+  .fname, .fname .kind { display: block; }
   .sites summary { padding: 11px 0; }
   .sitelist button { display: block; width: 100%; padding: 10px 0 2px; text-align: left; font-size: 14.5px; }
   .stage-side .tablewrap { max-height: 60vh; }
