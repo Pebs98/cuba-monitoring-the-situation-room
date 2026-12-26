@@ -3,187 +3,102 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cuba situation room</title>
-<meta name="description" content="Open-source monitor for Cuba: news from independent, state and world press, posts from key accounts, unverified chatter, live aircraft, internet connectivity and other signals.">
+<title>Cuba attack watch</title>
+<meta name="description" content="Tracks signs of a United States attack on Cuba from public sources: military aircraft, airspace, official statements, diplomacy, conditions inside Cuba and market odds, with a timeline of confirmed events.">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Saira+Stencil+One&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="assets/site.css">
 </head>
 <body>
 
-<header class="top">
-  <div class="brand">
-    <span class="star" aria-hidden="true"></span>
-    <div>
-      <h1>Cuba situation room</h1>
-      <p>Public sources only. Nothing here is checked by a person.</p>
-    </div>
-  </div>
-  <nav class="jump" aria-label="Sections">
-    <a href="#brief">Brief</a>
-    <a href="#news">News</a>
-    <a href="#x">X and chatter</a>
-    <a href="#signals">Signals</a>
+<header class="mast">
+  <a class="name" href="./">Cuba attack watch</a>
+  <p class="tag">Signs of a United States attack on Cuba, from public sources.</p>
+  <nav class="meta" aria-label="Page">
+    <span>Havana <b id="clock-havana">--:--</b></span>
+    <a href="#timeline">Timeline</a>
     <a href="#aircraft">Aircraft</a>
-    <a href="#sources">Sources</a>
+    <a href="method.html">Sources and method</a>
   </nav>
-  <div class="clocks" aria-label="Clocks">
-    <div><span>Havana</span><b id="clock-havana">--:--:--</b></div>
-    <div><span>UTC <abbr title="Coordinated Universal Time">(universal time)</abbr></span><b id="clock-utc">--:--:--</b></div>
-    <div class="when"><span id="clock-date"></span><span id="feed-status" class="status is-warn">Feeds: loading</span></div>
-  </div>
 </header>
 
-<section class="panel p-brief" id="brief" aria-labelledby="h-brief">
-  <div class="phead"><h2 id="h-brief">Situation brief</h2><span id="brief-note" class="hint"></span></div>
-  <div class="brief">
-    <p id="brief-summary" class="summary">Loading the brief…</p>
-    <div>
-      <h3>Latest confirmed events</h3>
-      <ol id="brief-events" class="events"></ol>
-      <p id="brief-empty" class="empty" hidden></p>
-    </div>
-  </div>
-  <p class="fine">Written by AI (Grok) from the headlines collected on this page, not by a person. Confirmed means three or more separate outlets outside Cuban state media, or an official source, reported it. The AI can still misread a headline, so each event shows the headline as published. Open the linked report before relying on a line.</p>
-</section>
-
-<section class="strip" aria-label="Right now">
-  <a class="tile" id="tile-flash" href="#news"><h2>Alert stories, 6 hours</h2><div class="v">…</div><p class="note"></p></a>
-  <a class="tile" id="tile-pace" href="#news"><h2>News pace</h2><div class="v">…</div><p class="note"></p></a>
-  <a class="tile" id="tile-market" href="#signals"><h2>Top prediction market</h2><div class="v">…</div><p class="note"></p></a>
-  <a class="tile" id="tile-internet" href="#signals"><h2>Internet in Cuba</h2><div class="v">…</div><p class="note"></p></a>
-  <a class="tile" id="tile-military" href="#aircraft"><h2>Military aircraft nearby</h2><div class="v">…</div><p class="note"></p></a>
-  <a class="tile" id="tile-aircraft" href="#aircraft"><h2>Aircraft in the watch area</h2><div class="v">…</div><p class="note"></p></a>
-</section>
+<p id="stale" class="stale" hidden></p>
 
 <main>
-  <div class="desk">
-
-    <div class="col" id="news">
-      <section class="panel p-flash" aria-labelledby="h-flash">
-        <div class="phead"><h2 id="h-flash">Flash</h2><span class="hint">Past 12 hours, one line per story</span></div>
-        <ul id="flash-list" class="items"></ul>
-        <p id="flash-empty" class="empty">Waiting for the first collector run.</p>
-        <p class="fine">Stories from Cuban outlets, official sources and major world outlets that match an alert keyword such as strike, warship, evacuation, airspace or nationwide blackout. A match is a prompt to read, not a confirmation.</p>
-      </section>
-
-      <section class="panel p-wire" aria-labelledby="h-wire">
-        <div class="phead"><h2 id="h-wire">News wire</h2><span id="wire-count" class="hint"></span></div>
-        <div class="filters">
-          <div id="lane-tabs" class="tabs" role="tablist" aria-label="News lane"></div>
-          <label class="sr" for="tag-filter">Topic</label>
-          <select id="tag-filter"></select>
-          <label class="sr" for="wire-search">Search headlines</label>
-          <input id="wire-search" type="search" placeholder="Search headlines" autocomplete="off">
-          <label class="check"><input id="small-sites" type="checkbox"> Include smaller sites</label>
-        </div>
-        <ul id="wire-list" class="items"></ul>
-        <p id="wire-empty" class="empty">Waiting for the first collector run.</p>
-      </section>
+  <section class="status" id="status" data-level="" aria-labelledby="level">
+    <p class="label">Status</p>
+    <h1 id="level">Reading the indicators…</h1>
+    <p id="why" class="why"></p>
+    <p id="asof" class="asof"></p>
+    <div class="ai" id="ai" hidden>
+      <p id="brief-summary"></p>
+      <p class="by" id="brief-note"></p>
     </div>
+  </section>
 
-    <div class="col" id="x">
-      <section class="panel p-x" aria-labelledby="h-x">
-        <div class="phead"><h2 id="h-x">Key accounts on X</h2><span class="hint">Officials and reporters</span></div>
-        <ul id="x-posts" class="items"></ul>
-        <p class="fine" id="x-note"></p>
-      </section>
+  <section id="indicators" aria-labelledby="h-ind">
+    <div class="shead"><h2 id="h-ind">Indicators</h2><p>Six things that would change before or during an attack. Open a row for the evidence. <a href="method.html#rules">How each is judged</a></p></div>
+    <div id="ind-list" class="inds"></div>
+  </section>
 
-      <section class="panel p-rumor" aria-labelledby="h-rumor">
-        <div class="phead"><h2 id="h-rumor">Unverified chatter</h2><span class="hint">Leads to check, not facts</span></div>
-        <div id="chatter-tabs" class="tabs" role="tablist" aria-label="Chatter source"></div>
-        <ul id="rumor-list" class="items"></ul>
-        <p id="rumor-empty" class="empty">Waiting for the first collector run.</p>
-        <p class="fine">Posts from X, Telegram, Bluesky and Mastodon, plus press items that say rumor or unconfirmed.</p>
-      </section>
-    </div>
+  <div class="two">
+    <section id="timeline" aria-labelledby="h-time">
+      <div class="shead">
+        <h2 id="h-time">Timeline</h2>
+        <p>Events that bear on the question, one line per event, newest first. Times are Havana time.</p>
+      </div>
+      <div id="view-tabs" class="tabs" role="tablist" aria-label="Which reports to show"></div>
+      <div id="time-list" class="timeline"></div>
+      <p id="time-empty" class="empty" hidden></p>
+    </section>
 
-    <div class="col col-signals" id="signals">
-      <section class="panel" aria-labelledby="h-mkt">
-        <div class="phead"><h2 id="h-mkt">Prediction markets</h2><span id="mkt-note" class="hint"></span></div>
-        <ul id="mkt-list" class="markets"></ul>
-        <p id="mkt-empty" class="empty">No open market about Cuba found.</p>
-        <p class="fine">Chance of yes, its 7-day line, and the change over 24 hours in percentage points (pts). Thin markets swing on rumor. Source: Polymarket.</p>
-      </section>
-
-      <section class="panel" aria-labelledby="h-net">
-        <div class="phead"><h2 id="h-net">Internet connectivity</h2><span id="net-note" class="hint"></span></div>
-        <div id="net-chart" class="chart"></div>
-        <p class="fine"><span id="net-what"></span> Source: IODA (Internet Outage Detection and Analysis), Georgia Tech.</p>
-      </section>
-
-      <section class="panel" aria-labelledby="h-att">
-        <div class="phead"><h2 id="h-att">World news attention</h2><span id="att-note" class="hint"></span></div>
-        <div id="att-chart" class="chart"></div>
-        <p class="fine">Share of online news articles worldwide that mention Cuba, in 3-hour averages. Source: GDELT (Global Database of Events, Language and Tone).</p>
-      </section>
-    </div>
-
+    <aside id="unverified" aria-labelledby="h-unv">
+      <div class="shead">
+        <h2 id="h-unv">Unverified</h2>
+        <p>Rumors and social posts. Leads to check, not facts.</p>
+      </div>
+      <ul id="unv-list" class="unv"></ul>
+      <p id="unv-empty" class="empty" hidden></p>
+    </aside>
   </div>
 
-  <section class="panel p-map" id="aircraft" aria-labelledby="h-map">
-    <div class="phead">
-      <h2 id="h-map">Aircraft over and around Cuba</h2>
-      <span id="map-status" class="status">Loading aircraft data…</span>
+  <section id="aircraft" aria-labelledby="h-air">
+    <div class="shead">
+      <h2 id="h-air">Aircraft</h2>
+      <p id="map-status" class="status-line">Loading aircraft data…</p>
     </div>
     <div class="air">
       <div class="mapwrap">
-        <div id="map" aria-label="Map of aircraft positions around Cuba"></div>
+        <div id="map" class="dim-civil" aria-label="Map of aircraft positions around Cuba"></div>
         <div id="ac-card" class="card" hidden></div>
         <ul class="legend" aria-label="Map legend">
           <li><span class="dot dot-mil"></span>Military</li>
           <li><span class="dot dot-cuban"></span>Cuban-registered</li>
           <li><span class="dot dot-civil"></span>Civil</li>
           <li><span class="dot dot-emergency"></span>Emergency code</li>
-          <li><span class="ring"></span>Earthquake, 7 days</li>
         </ul>
       </div>
-      <div class="tablewrap">
-        <table class="actable">
-          <thead><tr><th>Callsign</th><th>Type</th><th class="n">Altitude, ft</th><th class="n">Speed, kt</th><th>Position</th></tr></thead>
-          <tbody id="ac-rows"></tbody>
-        </table>
-        <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
+      <div class="aside">
+        <label class="check"><input id="show-civil" type="checkbox"> Show civil traffic in full</label>
+        <div class="tablewrap">
+          <table class="actable">
+            <thead><tr><th>Callsign</th><th>Type</th><th class="n">Altitude, ft</th><th class="n">Speed, kt</th><th>Position</th></tr></thead>
+            <tbody id="ac-rows"></tbody>
+          </table>
+          <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
+        </div>
+        <p id="ac-more" class="fine"></p>
       </div>
     </div>
-    <p class="fine">Positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves, picked up by volunteer receivers (data from adsb.fi, with adsb.lol as backup). Cuba has few receivers, so low-flying aircraft and any aircraft with its transponder off will not appear. The dashed box is the watch area. Military aircraft are shown for a wider region, Florida to Jamaica. Click a row or an aircraft for details.</p>
+    <p class="fine">Positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves, picked up by volunteer receivers. Cuba has few receivers, so low-flying aircraft and any aircraft with its transponder off will not appear. Rings mark 100, 200 and 300 nautical miles (nm) from Havana. Speeds are in knots (kt).</p>
   </section>
-
-  <div class="lower">
-    <section class="panel p-nat" aria-labelledby="h-nat">
-      <div class="phead"><h2 id="h-nat">Earthquakes and weather</h2><span id="quake-note" class="hint"></span></div>
-      <ul id="quake-list" class="quakes"></ul>
-      <p id="quake-empty" class="empty">No data yet.</p>
-      <div class="phead sub"><h3>Weather now</h3><span id="wx-note" class="hint"></span></div>
-      <ul id="wx-list" class="wx"></ul>
-      <p class="fine" id="storm-line"></p>
-    </section>
-
-    <section class="panel p-dir" aria-labelledby="h-acc">
-      <div class="phead"><h2 id="h-acc">Accounts to follow</h2><span class="hint">Each opens on X</span></div>
-      <div id="accounts" class="accounts"></div>
-      <div class="phead sub"><h3>Other monitors</h3></div>
-      <ul id="links" class="links"></ul>
-    </section>
-
-    <section class="panel p-health" id="sources" aria-labelledby="h-health">
-      <div class="phead"><h2 id="h-health">Source health</h2></div>
-      <p class="fine" id="health-summary">Waiting for the first collector run.</p>
-      <div class="tablewrap">
-        <table class="health">
-          <thead><tr><th>Source</th><th>Lane</th><th>Status</th><th class="n">Items</th><th>Problem</th></tr></thead>
-          <tbody id="health-rows"></tbody>
-        </table>
-      </div>
-    </section>
-  </div>
 </main>
 
 <footer class="foot">
-  <p>News and signals are gathered by a collector that GitHub runs on a schedule, so they can lag. Aircraft start from the collector's snapshot, then refresh every 20 seconds once the live feed starts. Times are Havana time unless marked. Distances are in nautical miles (nm), speeds in knots (kt).</p>
+  <p>Built from public sources by automated rules. No person checks this page, and it can be wrong or late. <a href="method.html">Sources and method</a></p>
 </footer>
 
 <script src="vendor/leaflet.js"></script>

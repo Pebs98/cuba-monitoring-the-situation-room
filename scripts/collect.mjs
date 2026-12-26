@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SOURCES, TAGS, FLASH, MAJOR } from './sources.mjs';
+import { pointInRing, distNm } from '../assets/util.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -279,48 +280,6 @@ async function collectNews(prevStatus) {
 // ---------- signals ----------
 
 const SIGNALS = {
-  async quakes() {
-    const start = new Date(now - 14 * 864e5).toISOString().slice(0, 10);
-    const j = await getJson(
-      `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&starttime=${start}&minlatitude=17&maxlatitude=25&minlongitude=-87&maxlongitude=-72&minmagnitude=2.5&orderby=time`,
-    );
-    return {
-      items: j.features.slice(0, 40).map((f) => ({
-        mag: f.properties.mag,
-        place: f.properties.place,
-        ts: new Date(f.properties.time).toISOString(),
-        url: f.properties.url,
-        lon: f.geometry.coordinates[0],
-        lat: f.geometry.coordinates[1],
-        depthKm: f.geometry.coordinates[2],
-      })),
-    };
-  },
-
-  async weather() {
-    const places = [
-      ['Havana', 23.13, -82.38],
-      ['Santiago de Cuba', 20.02, -75.83],
-      ['Guantánamo Bay', 19.91, -75.15],
-    ];
-    const j = await getJson(
-      `https://api.open-meteo.com/v1/forecast?latitude=${places.map((p) => p[1])}&longitude=${places.map((p) => p[2])}` +
-        '&current=temperature_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code,precipitation&wind_speed_unit=kn&timezone=America%2FHavana',
-    );
-    const arr = Array.isArray(j) ? j : [j];
-    return {
-      places: arr.map((p, i) => ({
-        name: places[i][0],
-        tempC: p.current.temperature_2m,
-        windKt: p.current.wind_speed_10m,
-        gustKt: p.current.wind_gusts_10m,
-        windDir: p.current.wind_direction_10m,
-        code: p.current.weather_code,
-        rainMm: p.current.precipitation,
-      })),
-    };
-  },
-
   // IODA: Internet Outage Detection and Analysis, Georgia Tech. Connectivity signals for Cuba.
   async internet() {
     const until = Math.floor(now / 1000);
@@ -356,38 +315,6 @@ const SIGNALS = {
   },
 
   // GDELT: Global Database of Events, Language and Tone. Share of world news coverage mentioning Cuba.
-  async attention() {
-    // GDELT allows one request every 5 seconds from an address, and GitHub's addresses are shared: retry.
-    const url = 'https://api.gdeltproject.org/api/v2/doc/doc?query=cuba&mode=timelinevol&format=json&timespan=7d';
-    let j;
-    for (let tries = 0; ; tries++) {
-      try {
-        j = await getJson(url, { timeout: 45000 });
-        break;
-      } catch (e) {
-        if (tries >= 2 || !/HTTP 429/.test(e.message)) throw e;
-        await new Promise((r) => setTimeout(r, 7000));
-      }
-    }
-    const data = j.timeline?.[0]?.data || [];
-    const points = data
-      .map((d) => {
-        const m = String(d.date).match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
-        return m ? [Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]), Number(d.value)] : null;
-      })
-      .filter((p) => p && Number.isFinite(p[1]));
-    if (points.length < 5) throw new Error('no timeline');
-    // Hourly points are noisy: average into 3-hour buckets.
-    const buckets = new Map();
-    for (const [t, v] of points) {
-      const k = Math.floor(t / 108e5) * 108e5;
-      const b = buckets.get(k) || [0, 0];
-      b[0] += v; b[1]++;
-      buckets.set(k, b);
-    }
-    return { points: [...buckets].map(([t, [s, n]]) => [t, Math.round((s / n) * 1000) / 1000]) };
-  },
-
   async markets() {
     const j = await getJson('https://gamma-api.polymarket.com/public-search?q=cuba&limit_per_type=30&events_status=active');
     const items = [];
@@ -444,28 +371,23 @@ const SIGNALS = {
     return { items: top };
   },
 
-  // NHC: National Hurricane Center.
-  async storms() {
-    const j = await getJson('https://www.nhc.noaa.gov/CurrentStorms.json');
-    return {
-      items: (j.activeStorms || [])
-        .filter((s) => /^al/i.test(s.id || '') || /atlantic/i.test(s.binNumber || ''))
-        .map((s) => ({ name: s.name, kind: s.classification, windKt: Number(s.intensity) || null, lat: s.latitudeNumeric, lon: s.longitudeNumeric })),
-    };
+  // The State Department's advisory for Cuba, from its feed of all advisories. Level 4 is "do not travel".
+  async travel() {
+    const feed = parseFeed(await getText('https://travel.state.gov/_res/rss/TAsTWs.xml'));
+    const it = feed.find((i) => /^Cuba\b/i.test(i.title) && /Level\s*\d/i.test(i.title));
+    if (!it) throw new Error('no Cuba advisory in the feed');
+    return { level: Number(it.title.match(/Level\s*(\d)/i)[1]), title: it.title, changed: it.ts ? new Date(it.ts).toISOString() : null, url: it.url };
   },
 };
 
 const SIGNAL_NAMES = {
-  quakes: 'Earthquakes (US Geological Survey)',
-  weather: 'Weather (Open-Meteo)',
   internet: 'Internet connectivity (IODA)',
-  attention: 'News attention (GDELT)',
   markets: 'Prediction markets (Polymarket)',
-  storms: 'Tropical storms (National Hurricane Center)',
+  travel: 'US travel advisory (State Department)',
 };
 
 // Minutes between readings of each signal. The collector runs more often than these sources change.
-const SIGNAL_EVERY = { quakes: 10, weather: 10, internet: 15, attention: 30, markets: 10, storms: 30 };
+const SIGNAL_EVERY = { internet: 15, markets: 10, travel: 60 };
 
 async function collectSignals(prevStatus) {
   const previous = readJson(path.join(STATE, 'signals.json'), {});
@@ -548,6 +470,25 @@ async function collectPlanes(prevStatus) {
   }
 }
 
+// ---------- history: aircraft counts over time, so the page can compare now with a normal day ----------
+
+function collectHistory(planes) {
+  const file = path.join(STATE, 'history.json');
+  const history = (readJson(file, { samples: [] }).samples || []).filter((h) => now - h.t < 14 * 864e5);
+  const last = history[history.length - 1];
+  if (planes.generatedAt && Date.parse(planes.generatedAt) > now - 5 * 60000 && (!last || now - last.t >= 14 * 60000)) {
+    const cuba = readJson(path.join(DATA, 'basemap.json'), { features: [] }).features.find((f) => f.properties.a3 === 'CUB');
+    const rings = cuba ? cuba.geometry.coordinates.map((p) => p[0]) : [];
+    const verts = rings.flat();
+    // Same test as the page: inside the coastline, or within 12 nautical miles of it.
+    const over = (a) => rings.some((r) => pointInRing(a.lat, a.lon, r)) || verts.some((v, i) => i % 2 === 0 && distNm(a.lat, a.lon, v[1], v[0]) < 12);
+    const mil = planes.ac.filter((a) => a.dbFlags & 1);
+    const civil = planes.ac.filter((a) => !(a.dbFlags & 1));
+    history.push({ t: now, mil: mil.length, civil: civil.length, civilOver: civil.filter(over).length });
+  }
+  return { generatedAt: new Date(now).toISOString(), samples: history };
+}
+
 // ---------- main ----------
 
 async function main() {
@@ -558,7 +499,8 @@ async function main() {
   const [n, s, p] = await Promise.all([collectNews(prevStatus), collectSignals(prevStatus), collectPlanes(prevStatus)]);
   const status = { generatedAt: new Date(now).toISOString(), sources: [...n.status, ...s.status, ...p.status] };
 
-  for (const [name, value] of [['news', n.news], ['signals', s.signals], ['planes', p.planes], ['status', status]]) {
+  const history = collectHistory(p.planes);
+  for (const [name, value] of [['news', n.news], ['signals', s.signals], ['planes', p.planes], ['status', status], ['history', history]]) {
     const body = JSON.stringify(value);
     fs.writeFileSync(path.join(DATA, `${name}.json`), body);
     fs.writeFileSync(path.join(STATE, `${name}.json`), body);

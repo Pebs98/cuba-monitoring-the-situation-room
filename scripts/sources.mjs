@@ -32,7 +32,6 @@ export const SOURCES = [
   { id: 'gnews-en', name: 'World press (English)', kind: 'rss', lane: 'world', lang: 'en', url: gnews('Cuba when:1d'), google: true },
   { id: 'gnews-es', name: 'World press (Spanish)', kind: 'rss', lane: 'world', lang: 'es', url: gnews('Cuba when:1d', ...ES), google: true },
   { id: 'gnews-mil', name: 'Military search', kind: 'rss', lane: 'world', lang: 'en', url: gnews('Cuba (military OR warship OR Navy OR strike OR drone OR Pentagon OR Guantanamo OR SOUTHCOM) when:2d'), google: true },
-  { id: 'gnews-grid', name: 'Power grid search', kind: 'rss', lane: 'world', lang: 'es', url: gnews('Cuba (apagón OR apagones OR "Unión Eléctrica" OR termoeléctrica) when:2d', ...ES), google: true },
 
   // Official statements
   { id: 'usembassy', name: 'US Embassy Havana', kind: 'rss', lane: 'official', lang: 'en', url: 'https://cu.usembassy.gov/feed/' },
@@ -44,7 +43,6 @@ export const SOURCES = [
   { id: 'gnews-rumor', name: 'Rumor search', kind: 'rss', lane: 'rumor', lang: 'en', url: gnews('Cuba (rumor OR rumors OR rumores OR unconfirmed OR "sin confirmar" OR reportedly OR "se rumora") when:2d'), google: true },
   { id: 'tg-cibercuba', name: 'Telegram: CiberCuba', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'cibercuba' },
   { id: 'tg-cubadebate', name: 'Telegram: Cubadebate', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'cubadebate' },
-  { id: 'tg-une', name: 'Telegram: Havana electric company', kind: 'telegram', lane: 'rumor', lang: 'es', channel: 'EmpresaElectricaDeLaHabana' },
   { id: 'bsky', name: 'Bluesky search', kind: 'bluesky', lane: 'rumor', lang: 'es', query: 'Cuba' },
   { id: 'masto', name: 'Mastodon #cuba', kind: 'mastodon', lane: 'rumor', lang: 'en', host: 'mastodon.social', tag: 'cuba' },
 ];

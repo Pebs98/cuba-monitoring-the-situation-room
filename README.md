@@ -1,16 +1,15 @@
 # Cuba situation room
 
-A static web page that watches Cuba through public data:
+A static web page that tracks signs of a United States attack on Cuba, from public data.
 
-- **Situation brief.** A short AI-written summary and up to three recent events that three or more separate outlets, or an official source, reported.
-- **Aircraft.** Live positions over and around the island from ADS-B (Automatic Dependent Surveillance-Broadcast, the signal aircraft transmit about themselves), with military and Cuban-registered aircraft marked.
-- **News wire.** Cuban independent press, Cuban state media, world press and official statements, side by side.
-- **Flash.** Recent items that match alert keywords such as strike, warship, evacuation or nationwide blackout.
-- **Unverified chatter.** Telegram, Bluesky, Mastodon and, through the relay with a Grok key, X.
-- **Signals.** Internet connectivity, share of world news attention, prediction markets, earthquakes, weather.
-- **Source health.** Which sources answered at the last run.
+- **Status.** One level (Quiet, Elevated, Signs of imminent action, Attack reported under way), worked out in the browser by fixed rules. No person and no AI sets it. The rules are in `assets/watch.js` and in plain words on `method.html`.
+- **Indicators.** Six readings behind the status: US military posture, airspace, official words, diplomacy, conditions inside Cuba, and market odds. Each is Normal, Changed or Alarm, with the evidence.
+- **Timeline.** Relevant events from the past two days, one line per event, marked by how many separate outlets carry it.
+- **Unverified.** A short lane of rumors and social posts.
+- **Aircraft.** A map with military aircraft prominent and civil traffic faint.
+- **Sources and method.** `method.html` explains the rules, what counts as confirmed, what the page cannot see, and which sources answered.
 
-Nothing on the page is checked by a person. A keyword match or a rumor is a prompt to read further.
+Nothing on the page is checked by a person.
 
 ## How it works
 

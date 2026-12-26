@@ -127,7 +127,8 @@ async function askBrief(env, pack, lastModel) {
   const prompt =
     'You write the top box of a public monitoring page about Cuba. Use ONLY the material below. Add no fact from memory, no forecast and no advice. ' +
     'Plain English, past or present tense, no adjectives of alarm. Spell out every acronym the first time it appears, for example "Federal Aviation Administration (FAA)".\n\n' +
-    '1. "summary": exactly 3 or 4 sentences, written as one connected paragraph and not as a list of headlines: what is happening now, what changed in the past day, and what remains unclear or disputed. ' +
+    '1. "summary": exactly 2 sentences for a reader asking whether a United States attack on Cuba is coming. First sentence: the most important confirmed development of the past day. ' +
+    'Second sentence: what remains unclear or disputed. No list of headlines, no background, nothing unrelated to that question. ' +
     'Attribute contested claims to who makes them (for example "Cuban state media say").\n' +
     '2. "events": up to 3 of the most recent distinct events from the CORROBORATED list. Each was carried by three or more separate outlets or comes from an official source. ' +
     'An event is something a government, military, company or official did or announced, or something that physically happened (a movement, an order, an outage, an arrest). ' +

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sources and method · Cuba attack watch</title>
+<meta name="description" content="How Cuba attack watch decides its status: the rules for each level and indicator, what counts as confirmed, where the data comes from and what the page cannot see.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body class="doc">
+
+<header class="mast">
+  <a class="name" href="./">Cuba attack watch</a>
+  <p class="tag">Sources and method</p>
+  <nav class="meta" aria-label="Page"><a href="./">Back to the watch</a></nav>
+</header>
+
+<main class="prose">
+  <section>
+    <h1>How this page decides</h1>
+    <p>The status at the top of the watch is worked out by fixed rules, in your browser, from the data below. No person sets it and no AI sets it. The same inputs always give the same answer, and the rules are all on this page.</p>
+  </section>
+
+  <section id="rules">
+    <h2>Status levels</h2>
+    <table class="plain" id="levels"><thead><tr><th>Level</th><th>When</th></tr></thead><tbody></tbody></table>
+    <p>"Reported under way" needs three or more separate outlets, or an official source, with a headline that states strikes, bombing or a landing as a fact. Headlines that hedge (fears, could, plans, warns, drill) do not count.</p>
+
+    <h2>Indicators</h2>
+    <p>Each indicator reads Normal, Changed or Alarm. A report can move an indicator to Changed when two separate outlets carry it. Alarm needs a confirmed report: three outlets or an official source.</p>
+    <table class="plain">
+      <thead><tr><th>Indicator</th><th>Changed</th><th>Alarm</th></tr></thead>
+      <tbody>
+        <tr><td>US military posture</td><td>A surveillance or tanker aircraft within 150 nautical miles of the Cuban coast. Or military aircraft at 1.5 times the usual count, with at least eight. Or a report of warship movement in the past day.</td><td>A military aircraft inside Cuban airspace, away from the US base at Guantánamo Bay. Or four or more combat aircraft within 100 nautical miles of the coast.</td></tr>
+        <tr><td>Airspace</td><td>A report in the past day of rerouted, cancelled or suspended flights, or an airspace notice. Or civil traffic over Cuba below 60% of usual.</td><td>A confirmed report that airspace is closed or all flights halted. Or civil traffic over Cuba below 30% of usual.</td></tr>
+        <tr><td>Official words</td><td>A new statement from an official source in the past day, or the US travel advisory at level 3.</td><td>An order or call to leave Cuba, a "do not travel" notice, an ultimatum or a declaration of war. Or the US travel advisory at level 4.</td></tr>
+        <tr><td>Diplomacy</td><td>A report in the past two days of diplomats withdrawn, expelled or recalled, new sanctions, or an emergency session of the United Nations Security Council.</td><td>A confirmed report of an embassy closing or evacuating, or of relations broken off.</td></tr>
+        <tr><td>Inside Cuba</td><td>Internet connectivity below 90% of normal. Or a report of a nationwide blackout, maximum alert, curfew, sirens or evacuation.</td><td>Internet connectivity below 60% of normal. Or confirmed general mobilisation, martial law or a declared state of war.</td></tr>
+        <tr><td>Market odds</td><td>The main strike market at 15% or more, or moving 5 points or more in a day.</td><td>The main strike market at 50% or more, or rising 20 points or more in a day.</td></tr>
+      </tbody>
+    </table>
+    <p>"Usual" is the middle value of readings from the past seven days. The page needs a full day of readings before it compares anything with usual. This site began collecting in late December 2026, during the crisis, so "usual" means usual for this period and not for a calm year.</p>
+  </section>
+
+  <section>
+    <h2>What "confirmed" means</h2>
+    <p>Headlines that tell the same story are grouped into one event. An event is confirmed when three or more separate outlets outside Cuban state media carry it, or when it comes from an official source. Cuban state outlets repeating each other do not count as separate. Rumors and social posts never confirm anything. The timeline's default view also shows events carried by two outlets, marked as such.</p>
+    <p>Grouping is done by matching words in headlines, so an English and a Spanish report of one event can appear as two.</p>
+  </section>
+
+  <section>
+    <h2>What the page cannot see</h2>
+    <ul>
+      <li>Aircraft with transponders switched off, which is normal for military aircraft on a real operation.</li>
+      <li>Ships. There is no free feed of ship positions, so ship movements come only from press reports.</li>
+      <li>Submarines, missiles, cyber attacks and anything classified.</li>
+      <li>Anything the press has not reported yet. The news lags events by minutes to hours.</li>
+    </ul>
+    <p>A quiet status is not a guarantee. It means these public signs are not showing.</p>
+  </section>
+
+  <section>
+    <h2>The AI summary</h2>
+    <p>The two sentences under the status are written by Grok, an AI model, from the headlines already collected. They are a convenience and play no part in the status. AI can misread a headline: check anything that matters against the timeline.</p>
+  </section>
+
+  <section id="sources">
+    <h2>Sources</h2>
+    <p id="health-summary">Loading source status…</p>
+    <div class="tablewrap">
+      <table class="plain health">
+        <thead><tr><th>Source</th><th>Kind</th><th>Status</th><th class="n">Items</th><th>Problem</th></tr></thead>
+        <tbody id="health-rows"></tbody>
+      </table>
+    </div>
+    <p>Aircraft: adsb.fi, with adsb.lol as backup. Internet connectivity: IODA (Internet Outage Detection and Analysis) at Georgia Tech. Market odds: Polymarket. Posts from X: found by Grok search, only while someone has the page open. Coastlines: Natural Earth.</p>
+  </section>
+
+  <section>
+    <h2>Accounts and other monitors</h2>
+    <p>Accounts worth following directly. Each opens on X.</p>
+    <div id="accounts" class="accounts"></div>
+    <ul id="links" class="links"></ul>
+  </section>
+</main>
+
+<footer class="foot"><p><a href="./">Back to the watch</a></p></footer>
+<script type="module" src="assets/method.js"></script>
+</body>
+</html>

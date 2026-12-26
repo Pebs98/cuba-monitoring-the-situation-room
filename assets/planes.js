@@ -3,6 +3,7 @@
 /* global L */
 import { $, h, getJson, distNm, bearing, compass, project, pointInRing, num, link } from './util.js';
 import { PLANE_RELAY } from './config.js';
+import { ROLES } from './aircraft.js';
 
 const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 }; // box drawn on the map
 const REGION = { s: 15, n: 30, w: -92, e: -68 }; // wider box for military aircraft
@@ -31,17 +32,6 @@ const PLACES = [
   { n: 'Port-au-Prince', lat: 18.58, lon: -72.29, show: 1 },
 ];
 
-// ICAO (International Civil Aviation Organization) type codes worth a plain-language note.
-const ROLES = {
-  P8: 'P-8 Poseidon, maritime patrol', R135: 'RC-135, signals intelligence', Q4: 'RQ-4 or MQ-4C Triton, surveillance drone',
-  Q9: 'MQ-9 Reaper, drone', U2: 'U-2, high-altitude reconnaissance', E3TF: 'E-3 Sentry, airborne radar', E3CF: 'E-3 Sentry, airborne radar',
-  E6: 'E-6 Mercury, command post', E2: 'E-2 Hawkeye, airborne radar', K35R: 'KC-135, tanker', K35E: 'KC-135, tanker', KC46: 'KC-46, tanker',
-  C17: 'C-17, heavy transport', C5M: 'C-5, heavy transport', C130: 'C-130, transport', C30J: 'C-130J, transport', C2: 'C-2, carrier delivery',
-  B52: 'B-52, bomber', B1: 'B-1, bomber', B2: 'B-2, bomber', F16: 'F-16, fighter', F15: 'F-15, fighter', F18H: 'F/A-18, fighter', F18S: 'F/A-18, fighter',
-  F35: 'F-35, fighter', F22: 'F-22, fighter', A10: 'A-10, attack', H60: 'H-60, helicopter', V22: 'V-22 Osprey, tiltrotor', P3: 'P-3 Orion, maritime patrol',
-  DH8B: 'Dash 8, often US customs patrol', DH8C: 'Dash 8, often US customs patrol', B350: 'King Air 350, often surveillance', C40: 'C-40, transport',
-  GLF5: 'Gulfstream V, often government transport', GLF6: 'Gulfstream G650', H47: 'CH-47 Chinook, helicopter', H53: 'CH-53, helicopter',
-};
 const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
 
 const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
@@ -133,7 +123,7 @@ export function initPlanes({ onStats }) {
     })
     .catch(() => $('#map-status').append(' Base map failed to load.'));
 
-  // Board furniture: a latitude and longitude grid, range rings around Havana, and a slow radar sweep.
+  // A latitude and longitude grid and range rings around Havana, for judging distance.
   const HAVANA = [23.113, -82.366];
   for (let lat = 12; lat <= 34; lat += 2) L.polyline([[lat, -98], [lat, -62]], { className: 'graticule', interactive: false }).addTo(map);
   for (let lon = -98; lon <= -62; lon += 2) L.polyline([[11, lon], [34, lon]], { className: 'graticule', interactive: false }).addTo(map);
@@ -141,7 +131,6 @@ export function initPlanes({ onStats }) {
     L.circle(HAVANA, { radius: nm * 1852, className: 'ring-nm', interactive: false }).addTo(map);
     L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${nm} nm</span>`, iconSize: [0, 0] }) }).addTo(map);
   }
-  L.marker(HAVANA, { interactive: false, keyboard: false, zIndexOffset: -1000, icon: L.divIcon({ className: 'sweep', html: '<i></i>', iconSize: [0, 0] }) }).addTo(map);
   L.rectangle([[WATCH.s, WATCH.w], [WATCH.n, WATCH.e]], { className: 'watchbox', interactive: false }).addTo(map);
 
   for (const p of PLACES.filter((p) => p.show)) {
@@ -168,6 +157,15 @@ export function initPlanes({ onStats }) {
     if (cubaRings.some((r) => pointInRing(lat, lon, r))) return true;
     for (let i = 0; i < cubaVerts.length; i += 2) if (distNm(lat, lon, cubaVerts[i][1], cubaVerts[i][0]) < TERRITORIAL_NM) return true;
     return false;
+  }
+
+  // Nautical miles to the nearest point of the Cuban coast. 0 when over the island.
+  function coastNm(lat, lon) {
+    if (!cubaVerts.length) return null;
+    if (cubaRings.some((r) => pointInRing(lat, lon, r))) return 0;
+    let best = Infinity;
+    for (let i = 0; i < cubaVerts.length; i += 2) best = Math.min(best, distNm(lat, lon, cubaVerts[i][1], cubaVerts[i][0]));
+    return Math.round(best);
   }
 
   function where(a) {
@@ -279,23 +277,27 @@ export function initPlanes({ onStats }) {
     const snapMin = Math.max(0, Math.round((Date.now() - snap.at) / 60000));
 
     const status = $('#map-status');
-    status.className = `status ${isLive ? 'is-good' : hasSnap ? 'is-warn' : 'is-bad'}`;
+    status.className = `status-line ${isLive ? '' : hasSnap ? 'is-warn' : 'is-bad'}`;
     status.textContent = isLive
-      ? `Live from ${LIVE.name}, refreshed every ${LIVE.interval} s`
+      ? `Live positions, refreshed every ${LIVE.interval} seconds.`
       : hasSnap
         ? LIVE
           ? live.error === 'starting' || !live.error
-            ? `Snapshot ${snapMin} min old. The live feed is starting: it begins within 5 to 15 minutes of opening the page and runs while the page stays open.`
-            : `Snapshot ${snapMin} min old. Live relay not answering (${live.error}).`
-          : `Snapshot ${snapMin} min old. Positions update every 5 to 20 minutes.`
+            ? `Aircraft snapshot ${snapMin} min old. Live positions start with the next collector run and continue while this page stays open.`
+            : `Aircraft snapshot ${snapMin} min old. The live relay is not answering (${live.error}).`
+          : `Aircraft snapshot ${snapMin} min old.`
         : snap.fetched
           ? 'No aircraft snapshot yet. It appears after the first collector run.'
           : 'Loading aircraft data…';
 
     // table
+    const showCivil = $('#show-civil')?.checked;
+    $('#map').classList.toggle('dim-civil', !showCivil);
+    const listed = showCivil ? all : all.filter((c) => c.cls !== 'civil');
+    const hiddenCivil = all.length - listed.length;
     const body = $('#ac-rows');
     body.replaceChildren(
-      ...all.map((c) => {
+      ...listed.map((c) => {
         const a = c.a;
         const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
         return h('tr', { class: `row-${c.cls}${selected === a.hex ? ' is-sel' : ''}`, tabindex: 0, onclick: () => select(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), select(a.hex)) },
@@ -307,8 +309,10 @@ export function initPlanes({ onStats }) {
         );
       }),
     );
-    $('#ac-empty').hidden = all.length > 0;
-    $('#ac-empty').textContent = isLive || hasSnap ? 'No aircraft are reporting a position in the watch area right now.' : 'Waiting for aircraft data.';
+    $('#ac-empty').hidden = listed.length > 0;
+    $('#ac-empty').textContent = !(isLive || hasSnap) ? 'Waiting for aircraft data.' : hiddenCivil ? `No military, Cuban-registered or emergency aircraft visible. ${hiddenCivil} civil aircraft are hidden from this list.` : 'No aircraft are reporting a position in the watch area right now.';
+    const more = $('#ac-more');
+    if (more) more.textContent = hiddenCivil && listed.length ? `Plus ${hiddenCivil} civil aircraft, shown faint on the map.` : '';
 
     // detail card
     const card = $('#ac-card');
@@ -341,6 +345,8 @@ export function initPlanes({ onStats }) {
       total: inWatch.length,
       over: counted.filter((c) => c.over).length,
       mil: mil.map((c) => ({ call: c.a.call || c.a.hex.toUpperCase(), type: c.a.type, over: c.over })),
+      // What the indicator rules read: every counted aircraft, with distance to the coast for military ones.
+      list: counted.map((c) => ({ cls: c.cls === 'mil' ? 'mil' : 'civil', type: c.a.type, call: c.a.call || c.a.hex.toUpperCase(), over: c.over, lat: c.a.lat, lon: c.a.lon, coastNm: c.cls === 'mil' ? coastNm(c.a.lat, c.a.lon) : null })),
       cuban: counted.filter((c) => c.cls === 'cuban').length,
       emergency: counted.filter((c) => c.cls === 'emergency').length,
     });
@@ -400,6 +406,7 @@ export function initPlanes({ onStats }) {
     }
   }, 1000);
 
+  $('#show-civil')?.addEventListener('change', render);
   document.addEventListener('visibilitychange', () => !document.hidden && tick());
   tick();
 
