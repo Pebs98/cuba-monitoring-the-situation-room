@@ -156,24 +156,24 @@ function renderX() {
   $('#x-officials').replaceChildren(...officials.slice(0, 6).map((p) => tweet(p)));
 
   // Ships go to the map and to the list beside it.
-  const ships = planes?.setShips(x.ships || []) || [];
+  const ships = planes?.setShips(mergeShips(x.ships || [])) || [];
   state.ships = ships;
   $('#ship-list').replaceChildren(
     ...ships.map((s) => {
       const info = shipInfo(s.name, s.type);
       return forceCard({
-        key: `ship:${s.name}:${s.ts}`,
+        key: `ship:${s.name}`,
         cls: 'is-ship',
         figure: shipPhoto(s, info),
         name: s.name,
         kind: info ? info.cls : s.type || 'type not identified',
-        brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : h('span', { class: 'dim' }, 'Not counted'), ` · reported ${since(s.ts)}`],
+        brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : h('span', { class: 'dim' }, 'Not counted'), ` · ${s.reports.length > 1 ? `${s.reports.length} reports, latest` : 'reported'} ${since(s.ts)}`],
         more: [
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
           info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
           info?.count ? h('p', { class: 'nums' }, info.count) : null,
-          h('p', { class: 'seen' }, `“${s.quote}”`),
-          h('span', { class: 'src' }, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
+          h('p', { class: 'src' }, s.nodraw ? 'Not drawn: with no name, this may be a ship already listed.' : s.placed ? (s.area ? `Drawn as a zone along the ${s.area.replace(' of Cuba', '')}.` : `Drawn within about ${s.loose} nm of where the most precise report puts it.`) : 'No report names a place, so it is not drawn.'),
+          ...s.reports.map((r) => h('p', { class: 'seen' }, `“${r.quote}” `, h('span', { class: 'src' }, `${since(r.ts)} · `, r.url ? link(r.url, r.handle ? `@${r.handle}` : 'source') : 'source not linked'))),
         ],
       });
     }),
@@ -183,6 +183,27 @@ function renderX() {
 }
 
 // ---------- the forces panel: photos, capacity figures, totals ----------
+
+// Several posts often describe the same ship. Reports are merged by ship name into one entry, which
+// keeps the most precise position and lists every report. Ships with no name cannot be told apart, so
+// they are merged by stated type, and are not drawn while a named ship is, since they are probably it.
+const UNNAMED = /^(unnamed|unidentified|unknown)\b/i;
+function mergeShips(list) {
+  const precision = (r) => (r.near && r.distance_nm != null && r.bearing ? 3 : r.near && r.distance_nm != null ? 2 : r.near ? 1 : 0);
+  const at = (r) => Date.parse(r.ts) || 0;
+  const groups = new Map();
+  for (const r of list) {
+    const key = UNNAMED.test(r.name) ? `unnamed ${(r.type || '').toLowerCase()}` : r.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  const anyNamed = list.some((r) => !UNNAMED.test(r.name));
+  return [...groups.values()].map((reports) => {
+    reports.sort((a, b) => at(b) - at(a));
+    const best = [...reports].sort((a, b) => precision(b) - precision(a) || at(b) - at(a))[0];
+    return { ...best, ts: reports[0].ts, reports, nodraw: UNNAMED.test(best.name) && anyNamed };
+  }).sort((a, b) => Number(UNNAMED.test(a.name)) - Number(UNNAMED.test(b.name)) || at(b) - at(a));
+}
 
 // One ship or aircraft type. Closed, it shows the picture, the name and the capacity figures. Opening
 // it shows what it can do, its weapons and where the report came from. Open cards stay open when the

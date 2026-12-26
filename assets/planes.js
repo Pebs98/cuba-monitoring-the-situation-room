@@ -477,6 +477,10 @@ export function initPlanes({ onStats }) {
       shipLayer.clearLayers();
       const out = [];
       for (const s of list || []) {
+        if (s.nodraw) {
+          out.push({ ...s, placed: false, loose: null, area: '' });
+          continue;
+        }
         const ref = s.near && SEA[s.near];
         // A side of the island, named by the report or plain in its words.
         const coastKey = COAST[s.near] ? s.near : !ref ? Object.keys(COAST).find((k) => COAST[k].words.test(s.quote || '')) : null;
@@ -507,7 +511,7 @@ export function initPlanes({ onStats }) {
         if (pos) {
           const where = area ? `somewhere along the ${area.replace(' of Cuba', '')}` : `within about ${loose} nm`;
           L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(s.name)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
-            .bindTooltip(escapeHtml(`${s.name}. Reported: "${s.quote}". Not tracked: drawn ${where}.`), { direction: 'top', offset: [0, -8] })
+            .bindTooltip(escapeHtml(`${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`), { direction: 'top', offset: [0, -8] })
             .addTo(shipLayer);
         }
         out.push({ ...s, placed: !!pos, loose, area });
