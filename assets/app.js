@@ -459,13 +459,12 @@ function renderMarkets(r) {
   );
 
   const trades = mk.bigTrades || [];
-  const sinceAt = mk.tradesSince ? Date.parse(mk.tradesSince) : null;
   $('#mk-trades').replaceChildren(
     h('h3', { class: 'xh' }, 'Largest bets'),
     trades.length
       ? h('ul', {}, trades.slice(0, 6).map((t) => h('li', {}, h('b', {}, `$${num(t.cash)}`), h('span', {}, h('em', { class: t.outcome === 'Yes' ? 'yes' : 'no' }, `${t.side} ${t.outcome}`), ` at ${num(t.price, 1)}¢ · `, link(t.url, t.question)), h('span', { class: 'when' }, since(t.ts)))))
       : h('p', { class: 'cap' }, 'No single trade of $1,000 or more seen yet.'),
-    h('p', { class: 'cap' }, `${sinceAt ? `Largest single trades seen since ${dayMonth.format(new Date(sinceAt))}, ${hhmm.format(new Date(sinceAt))} Havana time, ` : 'Largest single trades '}on the three markets charted above. A share pays $1 if its side wins, so buying No at 80¢ is a bet that it will not happen. A large bet shows conviction, not knowledge.`),
+    h('p', { class: 'cap' }, 'Largest single trades of the past day that the collector has seen, on the three markets charted above. A share pays $1 if its side wins, so buying No at 80¢ is a bet that it will not happen. A large bet shows conviction, not knowledge.'),
   );
 }
 
