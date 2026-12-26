@@ -174,7 +174,7 @@ function renderX() {
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
           info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
           info?.count ? h('p', { class: 'nums' }, info.count) : null,
-          h('p', { class: 'src' }, s.nodraw ? 'Not drawn: with no name, this may be a ship already listed.' : s.placed ? (s.area ? `Drawn as a zone along the ${s.area.replace(' of Cuba', '')}.` : `Drawn within about ${s.loose} nm of where the most precise report puts it.`) : 'No report names a place, so it is not drawn.'),
+          h('p', { class: 'src' }, s.nodraw ? 'Not drawn: with no name, this may be a ship already listed.' : s.placed ? (s.area ? `Drawn as a zone along the ${s.area.replace(' of Cuba', '')}.` : `Drawn within about ${s.loose} nm of where the most precise report puts it.`) : 'No report names a place, so it is listed in the corner of the map and not drawn at a spot.'),
           ...s.reports.map((r) => h('p', { class: 'seen' }, `“${r.quote}” `, h('span', { class: 'src' }, `${since(r.ts)} · `, r.url ? link(r.url, r.handle ? `@${r.handle}` : 'source') : 'source not linked'))),
         ],
       });

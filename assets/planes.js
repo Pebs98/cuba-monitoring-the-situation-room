@@ -46,8 +46,8 @@ const SEA = {
 };
 // When a report names only a side of the island, the ship is drawn as a zone along that whole coast.
 const COAST = {
-  'north coast of Cuba': { label: [23.55, -80.9], zone: [[23.35, -84.4], [23.75, -82.4], [23.8, -80.8], [23.2, -79.2], [22.7, -77.6], [21.8, -76.0], [21.2, -74.9], [20.75, -74.9], [21.3, -76.0], [22.2, -77.6], [22.75, -79.2], [23.3, -80.8], [23.25, -82.4], [22.95, -84.4]], words: /north(ern)? coast|costa norte|norte de cuba|north of cuba/i },
-  'south coast of Cuba': { label: [20.9, -79.6], zone: [[21.7, -84.6], [21.9, -82.0], [21.6, -80.4], [21.2, -78.6], [20.4, -77.4], [19.75, -76.4], [19.75, -74.8], [19.35, -74.8], [19.3, -76.4], [19.9, -77.6], [20.7, -78.8], [21.1, -80.6], [21.4, -82.0], [21.2, -84.6]], words: /south(ern)? coast|costa sur|sur de cuba|south of cuba/i },
+  'north coast of Cuba': { label: [23.55, -80.9], zone: [[23.35, -84.4], [23.75, -82.4], [23.8, -80.8], [23.2, -79.2], [22.7, -77.6], [21.8, -76.0], [21.2, -74.9], [20.75, -74.9], [21.3, -76.0], [22.2, -77.6], [22.75, -79.2], [23.3, -80.8], [23.25, -82.4], [22.95, -84.4]], words: /north(ern)? (coast|cays|shore)|costa norte|norte de cuba|north of cuba|old bahama channel|nicholas channel|cayo (guillermo|coco|santa mar[ií]a|romano)|covarrubias|puerto padre|gibara|nuevitas|caibari[eé]n/i },
+  'south coast of Cuba': { label: [20.9, -79.6], zone: [[21.7, -84.6], [21.9, -82.0], [21.6, -80.4], [21.2, -78.6], [20.4, -77.4], [19.75, -76.4], [19.75, -74.8], [19.35, -74.8], [19.3, -76.4], [19.9, -77.6], [20.7, -78.8], [21.1, -80.6], [21.4, -82.0], [21.2, -84.6]], words: /south(ern)? (coast|cays|shore)|costa sur|sur de cuba|south of cuba|gulf of batabano|golfo de batabanó|cayo largo|jardines de la reina|manzanillo|trinidad, cuba/i },
 };
 const BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
@@ -201,6 +201,10 @@ export function initPlanes({ onStats }) {
   // One description at a time, and a tap on the open map closes it: touch screens have no "mouse left".
   const closeNotes = () => siteMarkers.forEach((m) => m.closeTooltip());
   map.on('click', closeNotes);
+  const unplacedBox = h('div', { class: 'unplaced', hidden: true });
+  const corner = L.control({ position: 'bottomleft' });
+  corner.onAdd = () => unplacedBox;
+  corner.addTo(map);
   const zoomClass = () => map.getContainer().classList.toggle('zoomed', map.getZoom() >= 7.5);
   map.on('zoomend', zoomClass);
   zoomClass();
@@ -509,6 +513,7 @@ export function initPlanes({ onStats }) {
     setShips(list) {
       shipLayer.clearLayers();
       const out = [];
+      const unplaced = [];
       for (const s of list || []) {
         if (s.nodraw) {
           out.push({ ...s, placed: false, loose: null, area: '' });
@@ -516,7 +521,8 @@ export function initPlanes({ onStats }) {
         }
         const ref = s.near && SEA[s.near];
         // A side of the island, named by the report or plain in its words.
-        const coastKey = COAST[s.near] ? s.near : !ref ? Object.keys(COAST).find((k) => COAST[k].words.test(s.quote || '')) : null;
+        const said = (s.reports || [s]).map((r) => r.quote || '').join(' ');
+        const coastKey = COAST[s.near] ? s.near : !ref ? Object.keys(COAST).find((k) => COAST[k].words.test(said)) : null;
         let pos = null;
         let loose = 30;
         let area = '';
@@ -547,8 +553,13 @@ export function initPlanes({ onStats }) {
             .bindTooltip(escapeHtml(`${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`), { direction: 'top', offset: [0, -8] })
             .addTo(shipLayer);
         }
+        if (!pos) unplaced.push(s.name);
         out.push({ ...s, placed: !!pos, loose, area });
       }
+      // A named ship that no report puts anywhere in particular still belongs on the map. It is
+      // listed in a corner instead of being drawn at a spot nobody reported.
+      unplacedBox.hidden = !unplaced.length;
+      unplacedBox.replaceChildren(h('b', {}, 'Reported off Cuba, place not given'), ...unplaced.map((n) => h('span', {}, n)));
       return out;
     },
     setQuakes(items) {

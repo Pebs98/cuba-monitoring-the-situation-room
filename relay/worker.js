@@ -47,6 +47,21 @@ const json = (body, maxAge = 0, status = 200) =>
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
 
+// Each refresh finds a different handful of posts, so a ship reported an hour ago can be missing from
+// the next answer. Ship reports are therefore kept for 48 hours and new ones are added to them. The
+// same post about the same ship counts once, and the copy that says more about the position is kept.
+function mergeShipReports(old, fresh, now) {
+  const key = (x) => `${x.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}|${/\/status\/\d+/.test(x.url || '') ? x.url : x.quote.toLowerCase().slice(0, 80)}`;
+  const detail = (x) => (x.near ? 2 : 0) + (x.distance_nm != null ? 1 : 0) + (x.bearing ? 1 : 0);
+  const byKey = new Map();
+  for (const x of [...(old || []), ...(fresh || [])]) {
+    if (!x || !x.name || !x.quote || !(now - Date.parse(x.ts) < 48 * 3600e3)) continue;
+    const had = byKey.get(key(x));
+    if (!had || detail(x) >= detail(had)) byKey.set(key(x), x);
+  }
+  return [...byKey.values()].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 30);
+}
+
 async function askGrok(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
   const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
@@ -317,6 +332,7 @@ export class Hub {
       await this.storage.put('xTotal', total + 1);
       try {
         const fresh = { ...(await askGrok(env, cached.model)), at: now, fetched: now, day, count: count + 1, error: '' };
+        fresh.ships = mergeShipReports(cached.ships, fresh.ships, now);
         await this.storage.put('x', fresh);
         return fresh;
       } catch (e) {
