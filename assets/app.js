@@ -117,7 +117,7 @@ function renderX() {
   // One column per outlet, with its mark, whether or not it has posted.
   $('#x-outlets').replaceChildren(
     ...OUTLETS.map((o) => {
-      const posts = outlets.filter((p) => p.handle.toLowerCase() === o.handle.toLowerCase()).slice(0, 2);
+      const posts = outlets.filter((p) => p.handle.toLowerCase() === o.handle.toLowerCase()).slice(0, 1); // the latest one only
       return h('div', { class: 'outlet' },
         posts.length
           ? posts.map((p, i) => tweet(p, { outlet: o, big: i === 0 }))
