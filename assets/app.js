@@ -22,7 +22,9 @@ let planes = null;
 
 // Collector items plus posts from X. Official accounts feed the "Official words" indicator.
 function allItems() {
-  const base = state.news?.items || [];
+  // Headlines the relay has translated are shown, grouped and judged in English. The original stays on the item.
+  const tr = new Map(state.brief?.titles || []);
+  const base = (state.news?.items || []).map((i) => (tr.has(i.title) ? { ...i, title: tr.get(i.title), orig: i.title, origLang: i.lang, lang: 'en' } : i));
   const x = state.x;
   if (!x) return base;
   const post = (p, lane) => ({ id: p.url, title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane, lang: 'mul', ts: p.ts, summary: '', kind: 'grok', major: true });
@@ -96,19 +98,19 @@ function renderX() {
   const x = state.x;
   const note = $('#x-note');
   if (!relay) {
-    note.textContent = 'Posts from X need the relay with a Grok key.';
+    note.textContent = 'needs the relay with a Grok key.';
     return;
   }
   if (!x) return;
   const outlets = x.outlets || [];
   const officials = x.officials || x.accounts || [];
   const viral = x.viral || [];
-  const extra = x.spent ? ' The Grok budget set in the relay is used up, so these will not refresh.' : x.capped ? " Today's refresh limit is reached." : x.error ? ' The last refresh failed, so these are older.' : '';
+  const extra = x.spent ? ' The search budget is used up, so these will not refresh.' : x.capped ? " Today's refresh limit is reached." : x.error ? ' The last refresh failed, so these are older.' : '';
   note.textContent = x.off
-    ? `Posts are off: ${x.off}.`
+    ? `off: ${x.off}.`
     : x.fetched || x.at
-      ? `Found by Grok search ${since(x.fetched || x.at)}, refreshed about once an hour while someone has this page open. Counts are as Grok reported them. Open a post to confirm it.${extra}`
-      : 'No posts fetched yet.';
+      ? `updated ${since(x.fetched || x.at)}.${extra}`
+      : 'no posts fetched yet.';
 
   // One column per outlet, with its mark, whether or not it has posted.
   $('#x-outlets').replaceChildren(
@@ -133,7 +135,7 @@ function renderX() {
       h('li', {},
         h('b', {}, s.name), s.type ? h('span', { class: 'kind' }, ` ${s.type}`) : null,
         h('p', {}, `“${s.quote}”`),
-        h('span', { class: 'src' }, `${since(s.ts)} · `, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? ` · drawn within about ${s.loose} nm` : ' · no place named, not drawn'),
+        h('span', { class: 'src' }, `${since(s.ts)} · `, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
       ),
     ),
   );
@@ -257,6 +259,7 @@ function renderTimeline(r) {
           h('p', { class: 'meta' },
             h('span', { class: 'mark' }, weight === 'confirmed' ? (s.official ? 'Official' : `Confirmed, ${s.outlets.length} outlets`) : weight === 'two' ? 'Two outlets' : 'One outlet'),
             ` · ${s.topics.map((t) => TOPIC_NAME[t]).join(', ')} · ${who}`,
+            s.lead.orig ? h('span', { title: s.lead.orig }, ' · translated by AI') : null,
           ),
         ),
       ),
@@ -316,11 +319,13 @@ async function loadRelay(path, key, timeout) {
   try {
     state[key] = await getJson(`${relay}/${path}`, { timeout, cache: 'default' });
   } catch {
-    if (key === 'x' && !state.x) $('#x-note').textContent = 'The relay did not answer, so there are no posts to show right now.';
+    if (key === 'x' && !state.x) $('#x-note').textContent = 'no posts right now: the relay did not answer.';
   }
   try {
-    if (key === 'brief') renderBrief();
-    else {
+    if (key === 'brief') {
+      renderBrief();
+      draw(); // translated headlines may have arrived
+    } else {
       renderX();
       draw();
     }
@@ -343,9 +348,16 @@ $('#view-tabs').replaceChildren(
   ),
 );
 
-// The map sits behind the page and cannot be touched there. When the map section fills the screen,
-// the page hands it over: the dimming lifts and the map takes clicks and drags.
-new IntersectionObserver(([e]) => document.body.classList.toggle('map-live', e.isIntersecting && e.intersectionRatio >= 0.5), { threshold: [0, 0.5, 1] }).observe($('#aircraft'));
+// The map sits behind the page and cannot be touched there. Once the map section has scrolled up to
+// fill most of the screen, the page hands it over: the dimming lifts and the map takes drags and zoom.
+let liveQueued = false;
+function checkLive() {
+  liveQueued = false;
+  const r = $('#aircraft').getBoundingClientRect();
+  document.body.classList.toggle('map-live', r.top < innerHeight * 0.4 && r.bottom > innerHeight * 0.35);
+}
+for (const ev of ['scroll', 'resize']) addEventListener(ev, () => { if (!liveQueued) { liveQueued = true; requestAnimationFrame(checkLive); } }, { passive: true });
+checkLive();
 
 tickClock();
 setInterval(tickClock, 15000);

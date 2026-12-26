@@ -80,7 +80,8 @@ section, aside { min-width: 0; scroll-margin-top: 14px; }
 .statusbar .by, .asof { color: var(--faint); font-size: 12.5px; }
 
 .shead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin-bottom: 12px; }
-#x > .shead { padding: 12px 20px; margin-bottom: 14px; }
+.xhead { margin-top: 0; text-transform: none; letter-spacing: 0; font: 13px var(--body); color: var(--soft); }
+.xhead b { color: var(--text); font-weight: 700; font-size: 15px; margin-right: 8px; }
 h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .shead p { color: var(--soft); font-size: 13.5px; flex: 1 1 320px; }
 .sub { display: inline-block; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); padding: 7px 16px; margin: 18px 0 12px; border-radius: 999px; }

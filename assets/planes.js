@@ -42,6 +42,11 @@ const SEA = {
   'Florida Straits': { at: [23.9, -81.6], sea: 0, off: 0 }, 'Windward Passage': { at: [20.0, -73.9], sea: 0, off: 0 }, 'Yucatán Channel': { at: [21.8, -85.6], sea: 0, off: 0 },
   'Cayman Islands': { at: [19.3, -81.3], sea: 0, off: 10 }, Jamaica: { at: [18.5, -77.3], sea: 0, off: 15 }, Bahamas: { at: [24.0, -77.6], sea: 225, off: 20 },
 };
+// When a report names only a side of the island, the ship is drawn as a zone along that whole coast.
+const COAST = {
+  'north coast of Cuba': { label: [23.55, -80.9], zone: [[23.35, -84.4], [23.75, -82.4], [23.8, -80.8], [23.2, -79.2], [22.7, -77.6], [21.8, -76.0], [21.2, -74.9], [20.75, -74.9], [21.3, -76.0], [22.2, -77.6], [22.75, -79.2], [23.3, -80.8], [23.25, -82.4], [22.95, -84.4]], words: /north(ern)? coast|costa norte|norte de cuba|north of cuba/i },
+  'south coast of Cuba': { label: [20.9, -79.6], zone: [[21.7, -84.6], [21.9, -82.0], [21.6, -80.4], [21.2, -78.6], [20.4, -77.4], [19.75, -76.4], [19.75, -74.8], [19.35, -74.8], [19.3, -76.4], [19.9, -77.6], [20.7, -78.8], [21.1, -80.6], [21.4, -82.0], [21.2, -84.6]], words: /south(ern)? coast|costa sur|sur de cuba|south of cuba/i },
+};
 const BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
 
@@ -118,6 +123,14 @@ export function initPlanes({ onStats }) {
   const frame = () => map.fitBounds([[19.2, -85.4], [24.8, -73.6]], { paddingTopLeft: [20, 110], paddingBottomRight: [innerWidth > 1000 ? 500 : 20, 30] });
   frame();
   addEventListener('resize', () => { map.invalidateSize(); });
+  // The wheel scrolls the page, so it does not zoom the map by itself. A trackpad pinch, or the wheel
+  // with Ctrl or Command held, zooms around the pointer.
+  map.getContainer().addEventListener('wheel', (e) => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const step = -e.deltaY / (Math.abs(e.deltaY) < 40 ? 50 : 240);
+    map.setZoomAround(map.mouseEventToContainerPoint(e), map.getZoom() + step, { animate: false });
+  }, { passive: false });
 
   let cubaRings = [];
   let cubaVerts = [];
@@ -435,9 +448,20 @@ export function initPlanes({ onStats }) {
       const out = [];
       for (const s of list || []) {
         const ref = s.near && SEA[s.near];
+        // A side of the island, named by the report or plain in its words.
+        const coastKey = COAST[s.near] ? s.near : !ref ? Object.keys(COAST).find((k) => COAST[k].words.test(s.quote || '')) : null;
         let pos = null;
         let loose = 30;
-        if (ref) {
+        let area = '';
+        if (coastKey) {
+          const c = COAST[coastKey];
+          L.polygon(c.zone, { className: 'ship-zone', interactive: false }).addTo(shipLayer);
+          // Several ships on one coast are stacked so their names do not sit on top of each other.
+          const n = out.filter((o) => o.area === coastKey).length;
+          pos = [c.label[0] + n * 0.32, c.label[1] + n * 0.5];
+          area = coastKey;
+          loose = null;
+        } else if (ref) {
           const deg = BEARINGS[s.bearing];
           if (s.distance_nm != null && deg != null) {
             pos = project(ref.at[0], ref.at[1], deg, s.distance_nm, 3600);
@@ -448,14 +472,15 @@ export function initPlanes({ onStats }) {
           } else {
             pos = project(ref.at[0], ref.at[1], ref.sea, ref.off, 3600);
           }
+          L.circle(pos, { radius: loose * 1852, className: 'ship-zone', interactive: false }).addTo(shipLayer);
         }
         if (pos) {
-          L.circle(pos, { radius: loose * 1852, className: 'ship-zone', interactive: false }).addTo(shipLayer);
+          const where = area ? `somewhere along the ${area.replace(' of Cuba', '')}` : `within about ${loose} nm`;
           L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(s.name)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
-            .bindTooltip(escapeHtml(`${s.name}. Reported: "${s.quote}". Position approximate, within about ${loose} nm.`), { direction: 'top', offset: [0, -8] })
+            .bindTooltip(escapeHtml(`${s.name}. Reported: "${s.quote}". Not tracked: drawn ${where}.`), { direction: 'top', offset: [0, -8] })
             .addTo(shipLayer);
         }
-        out.push({ ...s, placed: !!pos, loose });
+        out.push({ ...s, placed: !!pos, loose, area });
       }
       return out;
     },

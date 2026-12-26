@@ -30,6 +30,7 @@
 const X_HANDLES = ['DiazCanelB', 'BrunoRguezP', 'CubaMINREX', 'CarlosFdeCossio', 'SecRubio', 'WHAAsstSecty', 'USEmbCuba', 'Southcom', '14ymedio', 'MarioJPenton'];
 const X_MODELS = ['grok-4-1-fast', 'grok-4-fast']; // the cheap search models only: never fall through to a dearer one
 const WANTED_MS = 10 * 60000;
+const BRIEF_VERSION = 2;
 
 // A setting counts when it is a number, including 0. Anything else falls back to the default.
 const setting = (v, fallback) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? fallback : Number(v));
@@ -44,7 +45,7 @@ const json = (body, maxAge = 0, status = 200) =>
 //   viral      what is spreading on X in the past 10 hours
 //   ships      US Navy and Coast Guard ships reported near Cuba, with the words that give the position
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN'];
-const PLACES_FOR_SHIPS = ['Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
+const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
 
 async function askGrok(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
@@ -65,7 +66,7 @@ async function askGrok(env, lastModel) {
     '"distance_nm": distance from that place in nautical miles if the report states one (convert kilometres or miles), otherwise null, ' +
     '"bearing": "N, NE, E, SE, S, SW, W or NW of that place if the report says, otherwise null", ' +
     '"quote": "the exact words from the post that give the position", "url": "link to the post", "posted_at": "ISO 8601 UTC time", "handle": "account that posted it"}. ' +
-    'Never guess a position: if a report only says "off Cuba", set near to null.\n' +
+    'Use "north coast of Cuba" or "south coast of Cuba" when a report names only that side. Never guess a position: if a report only says "off Cuba", set near to null.\n' +
     `Every post in lists 1 to 3 has this shape: ${post}\n` +
     'Return ONLY a JSON object {"outlets": [...], "officials": [...], "viral": [...], "ships": [...]}, with no prose and no code fence. ' +
     'Never invent, merge or paraphrase a post, and never invent a number. An empty list is fine.';
@@ -145,7 +146,7 @@ function stories(items) {
 // What Grok may use: recent headlines for the summary, and the events that count as corroborated.
 // Corroborated means three or more separate outlets outside Cuban state media carried the story
 // within two days, or it comes from an official source. Rumors and social posts never count.
-export function briefPack(items, now, minOutlets = 3) {
+export function briefPack(items, now, minOutlets = 3, known = new Set()) {
   const press = items
     .filter((i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false && now - Date.parse(i.ts) < 48 * 3600e3)
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
@@ -161,7 +162,12 @@ export function briefPack(items, now, minOutlets = 3) {
     if (events.length >= 30) break;
   }
   const headlines = press.filter((i) => now - Date.parse(i.ts) < 24 * 3600e3).slice(0, 70).map((i) => ({ title: i.title, source: i.sourceName, lane: i.lane, ts: i.ts }));
-  return { events, headlines };
+  // Headlines not in English, for translation: first those that lead a story carried by two or more
+  // outlets, then the newest others. `known` holds what earlier runs already translated.
+  const leads = stories(press).filter((c) => !c.items.some((i) => i.lang === 'en') && new Set(c.items.map((i) => i.sourceName)).size >= 2).map((c) => c.items[0].title);
+  const rest = press.filter((i) => i.lang && i.lang !== 'en').map((i) => i.title);
+  const foreign = [...new Set([...leads, ...rest])].filter((t) => !known.has(t)).slice(0, 60);
+  return { events, headlines, foreign };
 }
 
 async function askBrief(env, pack, lastModel) {
@@ -178,11 +184,14 @@ async function askBrief(env, pack, lastModel) {
     'Skip analysis, explainers, opinion, statistics and background pieces, even if they are newer. Never pick two entries about the same event: give fewer than 3 instead. ' +
     'State only what the headline itself says, and copy names of countries and organisations exactly as they appear there. ' +
     'For each give its id and one sentence saying what happened. Newest first.\n\n' +
-    'Return ONLY a JSON object {"summary": "...", "events": [{"id": 0, "text": "..."}]}, with no prose and no code fence.\n\n' +
+    '3. "titles": a faithful English translation of every headline in the TO TRANSLATE list, each as {"id": n, "en": "..."}. Translate, do not summarise or add.\n\n' +
+    'Return ONLY a JSON object {"summary": "...", "events": [{"id": 0, "text": "..."}], "titles": [{"id": 0, "en": "..."}]}, with no prose and no code fence.\n\n' +
     `Time now (UTC): ${hhmm(Date.now())}\n\nCORROBORATED (id | first reported, UTC | headline | carried by):\n` +
     pack.events.map((e, i) => `${i} | ${hhmm(e.ts)} | ${e.title} | ${e.official ? 'official source; ' : ''}${e.outlets.join(', ')}`).join('\n') +
     '\n\nRECENT HEADLINES (time UTC | source | kind | headline):\n' +
-    pack.headlines.map((h) => `${hhmm(h.ts)} | ${h.source} | ${h.lane} | ${h.title}`).join('\n');
+    pack.headlines.map((h) => `${hhmm(h.ts)} | ${h.source} | ${h.lane} | ${h.title}`).join('\n') +
+    '\n\nTO TRANSLATE (id | headline):\n' +
+    (pack.foreign.length ? pack.foreign.map((t, i) => `${i} | ${t}`).join('\n') : '(none)');
   let err = 'no model tried';
   for (const model of env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))]) {
     const res = await fetch(`${base}/responses`, {
@@ -211,7 +220,10 @@ async function askBrief(env, pack, lastModel) {
       });
     const summary = String(parsed.summary || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
     if (!summary) throw new Error('Grok returned an empty summary');
-    return { summary, events, model, usage: j.usage || null };
+    const titles = (Array.isArray(parsed.titles) ? parsed.titles : [])
+      .filter((t) => t && pack.foreign[t.id] && t.en)
+      .map((t) => [pack.foreign[t.id], String(t.en).replace(/\s+/g, ' ').trim().slice(0, 320)]);
+    return { summary, events, titles, model, usage: j.usage || null };
   }
   throw new Error(err);
 }
@@ -346,7 +358,9 @@ export class Hub {
     const totalMax = setting(env.BRIEF_TOTAL_MAX, 450);
     const cached = (await this.storage.get('brief')) || { at: 0, summary: '', events: [] };
     const now = Date.now();
-    if (now - cached.at < ttl || !mayRefresh) return cached;
+    // An answer stored by an older version of this code lacks newer fields, so it is refreshed early.
+    const current = cached.v === BRIEF_VERSION;
+    if ((now - cached.at < ttl && current) || !mayRefresh) return cached;
     if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
     if (!env.NEWS_URL) return { ...cached, off: 'The relay does not know where the collected headlines are' };
     if (dailyMax <= 0 || totalMax <= 0) return { ...cached, off: 'The brief is switched off in the relay settings' };
@@ -357,19 +371,25 @@ export class Hub {
     if (count >= dailyMax) return { ...cached, capped: true };
 
     this.pendingBrief ||= (async () => {
-      const taken = { ...cached, at: now, day, count: count + 1, error: '' };
+      const taken = { ...cached, v: BRIEF_VERSION, at: now, day, count: count + 1, error: '' };
       await this.storage.put('brief', taken);
       try {
         const news = await (await fetch(env.NEWS_URL, { headers: { 'User-Agent': 'cuba-situation-room-relay/1.0' } })).json();
         const newsAt = Date.parse(news.generatedAt) || 0;
-        const pack = briefPack(news.items || [], now, setting(env.BRIEF_MIN_OUTLETS, 3));
+        // Translations are kept for three days, so each run only pays for headlines it has not seen.
+        const store = Object.fromEntries(Object.entries((await this.storage.get('titles')) || {}).filter(([, v]) => now - v.t < 3 * 864e5));
+        const pack = briefPack(news.items || [], now, setting(env.BRIEF_MIN_OUTLETS, 3), new Set(Object.keys(store)));
         if (pack.headlines.length < 5) throw new Error('too few recent headlines to write from');
         await this.storage.put('briefTotal', total + 1); // counted only once a paid call is about to be made
-        const fresh = { ...(await askBrief(env, pack, cached.model)), at: now, written: now, newsAt, day, count: count + 1, error: '' };
+        const answer = await askBrief(env, pack, cached.model);
+        for (const [orig, en] of answer.titles) store[orig] = { en, t: now };
+        const keep = Object.entries(store).sort((a, b) => b[1].t - a[1].t).slice(0, 400);
+        await this.storage.put('titles', Object.fromEntries(keep));
+        const fresh = { ...answer, v: BRIEF_VERSION, titles: keep.map(([orig, v]) => [orig, v.en]), at: now, written: now, newsAt, day, count: count + 1, error: '' };
         await this.storage.put('brief', fresh);
         return fresh;
       } catch (e) {
-        const failed = { ...taken, at: now - ttl + 10 * 60000, error: String(e.message || e).slice(0, 160) };
+        const failed = { ...taken, v: BRIEF_VERSION, at: now - ttl + 10 * 60000, error: String(e.message || e).slice(0, 160) };
         await this.storage.put('brief', failed);
         return failed;
       }
