@@ -149,5 +149,17 @@
 
 <script src="vendor/leaflet.js"></script>
 <script type="module" src="assets/app.js"></script>
+<!-- What app.js imports, named here so that the browser asks for all of it at once and not one level at a time.
+     These lines come after the script because the published page puts its import map right before it. -->
+<link rel="modulepreload" href="assets/util.js">
+<link rel="modulepreload" href="assets/phone.js">
+<link rel="modulepreload" href="assets/chart.js">
+<link rel="modulepreload" href="assets/planes.js">
+<link rel="modulepreload" href="assets/config.js">
+<link rel="modulepreload" href="assets/watch.js">
+<link rel="modulepreload" href="assets/arsenal.js">
+<link rel="modulepreload" href="assets/sites.js">
+<link rel="modulepreload" href="assets/photos.js">
+<link rel="modulepreload" href="assets/aircraft.js">
 </body>
 </html>
