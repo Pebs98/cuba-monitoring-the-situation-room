@@ -68,6 +68,10 @@ body.map-live .leaflet-control-container { opacity: 1; }
 .stale { margin-top: 12px; padding: 10px 18px; border-color: color-mix(in srgb, var(--changed) 60%, transparent); font-size: 14px; }
 
 main { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; }
+/* The page column lies over the map. Only its panels take clicks, so that in the map section a drag
+   or a click between the panels reaches the map underneath. */
+main { pointer-events: none; }
+main > * { pointer-events: auto; }
 section, aside { min-width: 0; scroll-margin-top: 14px; }
 .statusbar { padding: 14px 20px; display: flex; flex-direction: column; gap: 6px; }
 .statusbar .line { font-size: 16px; line-height: 1.45; }
@@ -84,7 +88,7 @@ section, aside { min-width: 0; scroll-margin-top: 14px; }
 .xhead b { color: var(--text); font-weight: 700; font-size: 15px; margin-right: 8px; }
 h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .shead p { color: var(--soft); font-size: 13.5px; flex: 1 1 320px; }
-.sub { display: inline-block; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); padding: 7px 16px; margin: 18px 0 12px; border-radius: 999px; }
+.sub { display: inline-block; width: fit-content; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--soft); padding: 7px 16px; margin: 18px 0 12px; border-radius: 999px; }
 .fine, .cap { color: var(--faint); font-size: 12.5px; line-height: 1.5; }
 .empty { color: var(--faint); font-size: 14px; padding: 12px 0; }
 .panel { padding: 18px 22px 20px; }
@@ -238,6 +242,8 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .force .seen { color: var(--faint); font-size: 12.5px; font-style: italic; overflow-wrap: anywhere; }
 .arsenal .none { color: var(--faint); font-size: 13.5px; padding: 6px 0; }
 #mil-list { margin-top: 8px; }
+#x-more { display: flex; flex-direction: column; }
+#x-more .sub:first-child { margin-top: 4px; }
 .check { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 400; color: var(--soft); }
 .check input { accent-color: var(--text); }
 .tablewrap { overflow: auto; scrollbar-width: thin; }
