@@ -1,6 +1,7 @@
 // The watch page: posts from X as headlines, market charts, timeline, indicators, and the map behind it all.
 // The rules for the status and indicators live in watch.js.
 import { $, h, link, getJson, since, havanaTime, num } from './util.js';
+import { PHONE } from './phone.js';
 import { lineChart, sparkline } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
@@ -16,8 +17,9 @@ const OUTLETS = [
   { handle: 'nytimes', name: 'The New York Times', mark: 'NYT', cls: 'nyt' },
   { handle: 'CNN', name: 'CNN', mark: 'CNN', cls: 'cnn' },
 ];
+const PHONE_EVENTS = 8; // timeline rows shown on a phone before the button that shows the rest
 const LANG = { es: 'Spanish', pt: 'Portuguese', fr: 'French', it: 'Italian', de: 'German', ru: 'Russian', zh: 'Chinese' };
-const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', range: 'w', ships: [], milGroups: new Map() };
+const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', allEvents: false, range: 'w', ships: [], milGroups: new Map() };
 const relay = (PLANE_RELAY || '').replace(/\/$/, '');
 let planes = null;
 
@@ -532,7 +534,12 @@ function renderTimeline(r) {
     .sort((a, b) => b.first - a.first)
     .slice(0, 70);
   const moves = (r.moves || []).map((m) => ({ move: m, first: m.ts }));
-  const rows = [...shown, ...moves].sort((a, b) => b.first - a.first);
+  const every = [...shown, ...moves].sort((a, b) => b.first - a.first);
+  // On a phone the list starts short, so the sections below it are not a long swipe away.
+  const rows = PHONE.matches && !state.allEvents && every.length > PHONE_EVENTS + 3 ? every.slice(0, PHONE_EVENTS) : every;
+  const more = $('#time-more');
+  more.hidden = rows.length === every.length;
+  more.textContent = `Show all ${every.length} events`;
   const nodes = [];
   let day = '';
   for (const s of rows) {
@@ -684,13 +691,20 @@ $('#view-tabs').replaceChildren(
   ),
 );
 
+$('#time-more').addEventListener('click', () => {
+  state.allEvents = true;
+  draw();
+});
+PHONE.addEventListener('change', () => draw());
+
 // The map sits behind the page and cannot be touched there. Once the map section has scrolled up to
 // fill most of the screen, the page hands it over: the dimming lifts and the map takes drags and zoom.
+// On a phone the map is a box in the page and always takes touches. There, live only means on screen.
 let liveQueued = false;
 function checkLive() {
   liveQueued = false;
-  const r = $('#aircraft').getBoundingClientRect();
-  document.body.classList.toggle('map-live', r.top < innerHeight * 0.4 && r.bottom > innerHeight * 0.35);
+  const r = $(PHONE.matches ? '#map-slot' : '#aircraft').getBoundingClientRect();
+  document.body.classList.toggle('map-live', PHONE.matches ? r.top < innerHeight && r.bottom > 0 : r.top < innerHeight * 0.4 && r.bottom > innerHeight * 0.35);
 }
 for (const ev of ['scroll', 'resize']) addEventListener(ev, () => { if (!liveQueued) { liveQueued = true; requestAnimationFrame(checkLive); } }, { passive: true });
 checkLive();

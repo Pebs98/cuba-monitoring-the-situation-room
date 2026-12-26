@@ -82,7 +82,9 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     const dot = S('circle', { class: 'end', r: 4.5, visibility: 'hidden' });
     svg.append(cross, dot);
     const tip = h('div', { class: 'tip', hidden: true });
+    let hide = 0;
     const move = (e) => {
+      clearTimeout(hide);
       const r = svg.getBoundingClientRect();
       const px = ((e.clientX - r.left) / r.width) * W;
       const t = x0 + ((px - m.l) / (W - m.l - m.r)) * (x1 - x0);
@@ -97,7 +99,8 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
       dot.setAttribute('visibility', 'visible');
       tip.hidden = false;
       tip.replaceChildren(h('b', {}, fmt(best[1])), h('span', {}, `${stamp.format(new Date(best[0]))} Havana time`));
-      tip.style.left = `${Math.min(Math.max(cx, 70), W - 70)}px`;
+      const half = tip.offsetWidth / 2; // keep the whole label inside the chart
+      tip.style.left = `${Math.min(Math.max(cx, half), W - half)}px`;
     };
     const leave = () => {
       cross.setAttribute('visibility', 'hidden');
@@ -106,7 +109,13 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     };
     svg.addEventListener('pointermove', move);
     svg.addEventListener('pointerdown', move);
-    svg.addEventListener('pointerleave', leave);
+    // Lifting a finger counts as leaving, so after a touch the reading stays up for a moment.
+    // A swipe that turns into page scrolling cancels the touch and clears it at once.
+    svg.addEventListener('pointerleave', (e) => {
+      if (e.pointerType !== 'touch') leave();
+      else hide = setTimeout(leave, 3000);
+    });
+    svg.addEventListener('pointercancel', leave);
     box.replaceChildren(svg, tip);
   };
   draw();

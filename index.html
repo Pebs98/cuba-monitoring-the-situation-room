@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
 <title>Cuba attack watch</title>
 <meta name="description" content="Tracks signs of a United States attack on Cuba from public sources: posts from news outlets and officials on X, prediction markets, a timeline of confirmed events, and a map of aircraft and reported ship positions.">
 <meta name="color-scheme" content="dark">
@@ -14,7 +15,8 @@
 </head>
 <body>
 
-<!-- The map of aircraft and reported ships sits behind the whole page. It takes the full screen at the bottom. -->
+<!-- The map of aircraft and reported ships sits behind the whole page. It takes the full screen in its own section.
+     On a phone it moves into #map-slot instead, so it is an ordinary box in the page. -->
 <div id="map" class="dim-civil" aria-label="Map of aircraft and reported ship positions around Cuba"></div>
 <div class="veil" aria-hidden="true"></div>
 
@@ -71,7 +73,7 @@
     <div class="stage-head glass">
       <h2 id="h-air">Aircraft and ships</h2>
       <p id="map-status" class="status-line">Loading aircraft data…</p>
-      <p class="fine">Drag to move. Pinch, or hold Ctrl and scroll, to zoom.</p>
+      <p class="fine">Drag to move. Pinch<span class="wide">, or hold Ctrl and scroll,</span> to zoom.</p>
       <ul class="legend" aria-label="Map legend">
         <li><span class="dot dot-mil"></span>Military aircraft</li>
         <li><span class="dot dot-cuban"></span>Cuban-registered</li>
@@ -87,6 +89,7 @@
         <li><label class="check"><input id="show-sites" type="checkbox" checked> show sites</label></li>
       </ul>
     </div>
+    <div id="map-slot"></div>
     <div class="stage-side glass">
       <h3>US forces seen or reported nearby</h3>
       <div id="force-total" class="totals"></div>
@@ -122,6 +125,7 @@
       </div>
       <div id="view-tabs" class="tabs" role="tablist" aria-label="Which reports to show"></div>
       <div id="time-list" class="timeline"></div>
+      <button id="time-more" class="more" type="button" hidden></button>
       <p id="time-empty" class="empty" hidden></p>
     </section>
 
