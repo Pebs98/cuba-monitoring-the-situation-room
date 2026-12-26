@@ -8,13 +8,13 @@
 //                 and only while /wanted says someone is watching.
 //   GET  /x       Posts from X, found by Grok (xAI API). Runs only when a page asks, so no credits are
 //                 spent while nobody is looking. Each answer is kept for X_TTL_MIN minutes (default 120),
-//                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 75).
+//                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 60).
 //                 Needs XAI_API_KEY.
 //
 //   GET  /brief   A short situation summary and the three most recent corroborated events, written by
 //                 Grok from the headlines the collector already gathered (NEWS_URL). No web or X search,
-//                 so a refresh costs a fraction of a cent. Kept for BRIEF_TTL_MIN minutes (default 30),
-//                 with at most BRIEF_DAILY_MAX a day (default 36) and BRIEF_TOTAL_MAX ever (default 800).
+//                 so a refresh costs a little under one US cent. Kept for BRIEF_TTL_MIN minutes (default 30),
+//                 with at most BRIEF_DAILY_MAX a day (default 36) and BRIEF_TOTAL_MAX ever (default 450).
 //
 // If ALLOWED_ORIGIN is set, only requests from that site count as someone watching or may start a
 // paid refresh. A determined outsider can fake that, which is why the total cap exists.
@@ -124,9 +124,14 @@ async function askBrief(env, pack, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
   const hhmm = (ts) => new Date(ts).toISOString().slice(5, 16).replace('T', ' ');
   const prompt =
-    'You write the top box of a public monitoring page about Cuba. Use ONLY the material below. Add no fact from memory, no forecast and no advice. Plain English, past or present tense, no adjectives of alarm.\n\n' +
-    '1. "summary": 3 or 4 sentences on the situation now: what is happening, what changed in the past day, and what remains unclear or disputed. Attribute contested claims to who makes them (for example "Cuban state media say").\n' +
-    '2. "events": the 3 most recent distinct events from the CORROBORATED list. Each was carried by two or more separate outlets or comes from an official source. Prefer things that happened (an order, a movement, a statement, an outage) over commentary. For each give its id and one sentence saying what happened. Newest first.\n\n' +
+    'You write the top box of a public monitoring page about Cuba. Use ONLY the material below. Add no fact from memory, no forecast and no advice. ' +
+    'Plain English, past or present tense, no adjectives of alarm. Spell out every acronym the first time it appears, for example "Federal Aviation Administration (FAA)".\n\n' +
+    '1. "summary": exactly 3 or 4 sentences, written as one connected paragraph and not as a list of headlines: what is happening now, what changed in the past day, and what remains unclear or disputed. ' +
+    'Attribute contested claims to who makes them (for example "Cuban state media say").\n' +
+    '2. "events": the 3 most recent distinct events from the CORROBORATED list. Each was carried by two or more separate outlets or comes from an official source. ' +
+    'An event is something a government, military, company or official did or announced, or something that physically happened (a movement, an order, an outage, an arrest). ' +
+    'Skip analysis, explainers, opinion, statistics and background pieces, even if they are newer. Never pick two entries about the same event. ' +
+    'For each give its id and one sentence saying what happened. Newest first.\n\n' +
     'Return ONLY a JSON object {"summary": "...", "events": [{"id": 0, "text": "..."}]}, with no prose and no code fence.\n\n' +
     `Time now (UTC): ${hhmm(Date.now())}\n\nCORROBORATED (id | first reported, UTC | headline | carried by):\n` +
     pack.events.map((e, i) => `${i} | ${hhmm(e.ts)} | ${e.title} | ${e.official ? 'official source; ' : ''}${e.outlets.join(', ')}`).join('\n') +
@@ -213,7 +218,7 @@ export class Hub {
     const env = this.env;
     const ttl = setting(env.X_TTL_MIN, 120) * 60000;
     const dailyMax = setting(env.X_DAILY_MAX, 6);
-    const totalMax = setting(env.X_TOTAL_MAX, 75);
+    const totalMax = setting(env.X_TOTAL_MAX, 60);
     const cached = (await this.storage.get('x')) || { at: 0, accounts: [], chatter: [] };
     const now = Date.now();
     if (now - cached.at < ttl || !mayRefresh) return cached;
@@ -248,7 +253,7 @@ export class Hub {
     const env = this.env;
     const ttl = setting(env.BRIEF_TTL_MIN, 30) * 60000;
     const dailyMax = setting(env.BRIEF_DAILY_MAX, 36);
-    const totalMax = setting(env.BRIEF_TOTAL_MAX, 800);
+    const totalMax = setting(env.BRIEF_TOTAL_MAX, 450);
     const cached = (await this.storage.get('brief')) || { at: 0, summary: '', events: [] };
     const now = Date.now();
     if (now - cached.at < ttl || !mayRefresh) return cached;
