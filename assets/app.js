@@ -1,11 +1,11 @@
 // The watch page: posts from X as headlines, market charts, timeline, indicators, and the map behind it all.
 // The rules for the status and indicators live in watch.js.
-import { $, h, link, getJson, since, havanaTime, num } from './util.js';
+import { $, h, link, getJson, since, havanaTime, num, refill } from './util.js';
 import { PHONE } from './phone.js';
 import { lineChart, sparkline, barChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
-import { assess, LEVELS, TOPIC_NAME } from './watch.js';
+import { assess, chartedMarkets, LEVELS, TOPIC_NAME } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
 import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
@@ -19,21 +19,32 @@ const OUTLETS = [
 ];
 const PHONE_EVENTS = 8; // timeline rows shown on a phone before the button that shows the rest
 const LANG = { es: 'Spanish', pt: 'Portuguese', fr: 'French', it: 'Italian', de: 'German', ru: 'Russian', zh: 'Chinese' };
-const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', allEvents: false, range: 'w', ships: [], milGroups: new Map() };
+const state = { news: null, signals: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', allEvents: false, range: 'w', ships: [], milGroups: new Map() };
 const relay = (PLANE_RELAY || '').replace(/\/$/, '');
 let planes = null;
 
 // ---------- inputs ----------
 
 // Collector items plus posts from X. Official accounts feed the "Official words" indicator.
+// The same list is handed out until one of its inputs is replaced, which lets assess() reuse its stories.
+let itemsFrom = [];
+let items = [];
 function allItems() {
+  const from = [state.news, state.brief, state.x];
+  if (from.some((v, i) => v !== itemsFrom[i])) {
+    itemsFrom = from;
+    items = buildItems();
+  }
+  return items;
+}
+function buildItems() {
   // Headlines the relay has translated are shown, grouped and judged in English. The original stays on the item.
   const tr = new Map(state.brief?.titles || []);
-  const base = (state.news?.items || []).map((i) => (tr.has(i.title) ? { ...i, title: tr.get(i.title), orig: i.title, origLang: i.lang, lang: 'en' } : i));
+  const base = (state.news?.items || []).map((i) => (tr.has(i.title) ? { ...i, title: tr.get(i.title), orig: i.title, lang: 'en' } : i));
   const x = state.x;
   if (!x) return base;
-  const post = (p, lane) => ({ id: p.url, title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane, lang: 'mul', ts: p.ts, summary: '', kind: 'grok', major: true });
-  return [...base, ...(x.officials || x.accounts || []).map((p) => post(p, 'accounts'))];
+  const post = (p) => ({ title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane: 'accounts', ts: p.ts });
+  return [...base, ...(x.officials || x.accounts || []).map(post)];
 }
 
 // ---------- status line ----------
@@ -59,7 +70,7 @@ function renderStatus(r) {
   const n = LEVELS.findIndex((l) => l.id === r.level);
   $('#status').dataset.level = r.level;
   $('#level').textContent = LEVELS[n].name;
-  $('#meter').replaceChildren(...LEVELS.map((l, k) => h('li', { class: k <= n ? 'on' : '', 'aria-current': k === n ? 'step' : null }, h('span', {}, l.name))));
+  refill($('#meter'), ...LEVELS.map((l, k) => h('li', { class: k <= n ? 'on' : '', 'aria-current': k === n ? 'step' : null }, h('span', {}, l.name))));
 
   const active = r.indicators
     .filter((i) => i.state === 'alarm' || i.state === 'changed')
@@ -72,11 +83,12 @@ function renderStatus(r) {
       return h('li', { class: `is-${i.state}` }, h('span', { class: 'cat' }, SHORT[i.id]), x.url ? link(x.url, x.text) : h('span', {}, x.text), x.when ? h('span', { class: 'when' }, since(x.when)) : null);
     }),
   ];
-  $('#why-list').replaceChildren(...(rows.length ? rows : [h('li', {}, h('span', {}, 'None of the six indicators has moved from normal.'))]));
+  refill($('#why-list'), ...(rows.length ? rows : [h('li', {}, h('span', {}, 'None of the six indicators has moved from normal.'))]));
 
   const newsAt = state.news?.generatedAt;
   const more = active.length - (under ? 2 : 3);
-  $('#asof').replaceChildren(
+  refill(
+    $('#asof'),
     more > 0 ? h('a', { href: '#indicators' }, `${more} more indicator${more === 1 ? '' : 's'} changed`) : h('a', { href: '#indicators' }, 'All six indicators'),
     ` · news checked ${newsAt ? since(newsAt) : 'never'} · `,
     h('a', { href: 'method.html#rules' }, 'how the level is set'),
@@ -88,9 +100,6 @@ function renderStatus(r) {
     ? 'No headlines have been collected yet, so the level rests on aircraft, connectivity and market data alone.'
     : `The headlines were last collected ${since(newsAt)}. Anything newer is missing, so the timeline and level may be out of date.`;
 }
-
-// The relay's brief call also translates headlines. Its summary is no longer shown.
-function renderBrief() {}
 
 // ---------- posts from X ----------
 
@@ -351,13 +360,10 @@ function renderTotals() {
   let troops = 0;
   let missiles = 0;
   const basis = [];
-  const seenShips = new Set();
   for (const s of state.ships || []) {
     const info = shipInfo(s.name, s.type);
-    // One ship reported twice counts once. A ship with no name cannot be told apart from the others, so it is left out.
-    const key = s.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (!info || /^(unnamed|unidentified|unknown)\b/i.test(s.name) || seenShips.has(key)) continue;
-    seenShips.add(key);
+    // mergeShips has made one entry of each named ship. A ship with no name cannot be told apart from the others, so it is left out.
+    if (!info || UNNAMED.test(s.name)) continue;
     troops += info.troops;
     missiles += info.missiles;
     if (info.troops || info.missiles) basis.push(`${s.name}: ${[info.troops && `${num(info.troops)} troops`, info.missiles && `${num(info.missiles)} launch cells`].filter(Boolean).join(', ')}`);
@@ -393,7 +399,7 @@ function daysLeft(ends) {
 function marketChart(m, big, marks) {
   const c = m.change24;
   const [key, , span] = RANGES.find((r) => r[0] === state.range);
-  const series = m.hist?.[key] || (key === 'w' ? m.trend : null);
+  const series = m.hist?.[key];
   const box = h('div', { class: 'chart' });
   // Markets close at midnight US Eastern time, so the last full day is the day before the stated end.
   const lastDay = m.ends ? shortDate.format(new Date(Date.parse(m.ends) - 6 * 3600e3)) : '';
@@ -418,13 +424,11 @@ function marketChart(m, big, marks) {
 let marketsSig = '';
 function renderMarkets(r) {
   const mk = state.signals?.markets || {};
-  const all = mk.items || [];
-  const relevant = all.filter((m) => /\b(strike|invade|invasion|military|attack|war)\b/i.test(m.question));
-  const pickd = [...relevant, ...all.filter((m) => !relevant.includes(m))].slice(0, 3);
+  const pickd = chartedMarkets(mk.items || []);
 
   // Up to five timeline events inside the chart's range, the most widely carried first, numbered by time.
   const lead = pickd[0];
-  const series = lead?.hist?.[state.range] || (state.range === 'w' ? lead?.trend : null) || [];
+  const series = lead?.hist?.[state.range] || [];
   // Marks are drawn on the day and week views only: on longer views they would all sit on the last few pixels.
   const from = ['d', 'w'].includes(state.range) ? series[0]?.[0] || Infinity : Infinity;
   const marks = (r?.stories || [])
@@ -434,7 +438,7 @@ function renderMarkets(r) {
     .sort((x, y) => x.first - y.first)
     .map((st, i) => ({ t: st.first, n: i + 1, title: st.lead.title, url: st.lead.url }));
 
-  const sig = JSON.stringify([state.range, pickd.map((m) => [m.question, m.prob, m.change24, m.hist?.[state.range]?.length]), marks.map((x) => [x.t, x.title]), mk.ladders, mk.bigTrades]);
+  const sig = JSON.stringify([state.range, pickd.map((m) => [m.question, m.prob, m.change24, m.hist?.[state.range]?.at(-1)]), marks.map((x) => [x.t, x.title]), mk.ladders, mk.bigTrades]);
   if (sig === marketsSig) return;
   marketsSig = sig;
   $('#mk-empty').hidden = pickd.length > 0;
@@ -595,7 +599,7 @@ function evidenceList(list) {
 function indicatorBody(i) {
   const kids = [];
   if (i.notes?.length) kids.push(h('div', { class: 'notes' }, i.notes.map((n) => h('p', {}, n))));
-  if (i.id === 'market' && i.market?.trend?.length > 1) kids.push(sparkline(i.market.trend, { fmt: (v) => `${num(v, 1)}%`, label: 'Chance of yes over 7 days.' }));
+  if (i.id === 'market' && i.market?.hist?.w) kids.push(sparkline(i.market.hist.w, { fmt: (v) => `${num(v, 1)}%`, label: 'Chance of yes over 7 days.' }));
   if (i.id === 'inside' && i.chart?.length > 1) {
     const box = h('div', { class: 'chart' });
     kids.push(box, h('p', { class: 'cap' }, 'Network routes to Cuba visible worldwide over 7 days, as a share of the usual level. Source: IODA (Internet Outage Detection and Analysis).'));
@@ -614,7 +618,7 @@ const drawn = new Map();
 function renderIndicators(r) {
   const list = $('#ind-list');
   for (const i of r.indicators) {
-    const sig = JSON.stringify([i.state, i.line, i.notes, i.evidence, i.posts, i.market?.prob, i.chart?.length]);
+    const sig = JSON.stringify([i.state, i.line, i.notes, i.evidence, i.posts, i.market?.prob, i.chart?.at(-1)]);
     const old = drawn.get(i.id);
     if (old?.sig === sig) continue;
     const node = h('details', { class: `ind is-${i.state}`, id: `ind-${i.id}` },
@@ -637,7 +641,12 @@ function renderIndicators(r) {
 
 // ---------- timeline ----------
 
+// The list is rebuilt only when something it shows has changed: it holds clock times, not ages.
+let timelineFrom = [];
 function renderTimeline(r) {
+  const from = [r.stories, JSON.stringify(r.moves), state.view, state.allEvents, PHONE.matches, !state.news];
+  if (from.every((v, i) => v === timelineFrom[i])) return;
+  timelineFrom = from;
   const shown = r.stories
     .filter((s) => state.view === 'all' || s.confirmed || s.outlets.length >= 2)
     .sort((a, b) => b.first - a.first)
@@ -721,24 +730,26 @@ function draw({ lists = true } = {}) {
   }
 }
 
-// The small status file says when the collector last ran. The larger files are fetched only when that changes.
+// The small status file says when the collector last ran. The larger files are fetched at once on opening
+// the page, and after that only when a newer run than theirs is announced.
 let loadedAt = '';
 async function load() {
   const t = Date.now();
   const grab = (name) => getJson(`data/${name}.json?t=${t}`).catch(() => null);
-  const status = await grab('status');
-  if (status) state.status = status;
-  if (status?.generatedAt !== loadedAt || !state.news) {
+  const status = state.news ? await grab('status') : null;
+  if (status) planes.expectSnapshot(status.generatedAt);
+  if (status ? status.generatedAt !== loadedAt : !state.news) {
     const [news, signals, history] = await Promise.all([grab('news'), grab('signals'), grab('history')]);
     if (news) state.news = news;
     if (signals) state.signals = signals;
     if (history) state.history = history;
-    if (news && signals && status) loadedAt = status.generatedAt;
+    if (news && signals) loadedAt = news.generatedAt; // every file of one run carries the same time
   }
   draw();
 }
 
-// The relay only spends Grok credits when a page asks: X posts about once an hour, the summary every half hour.
+// The relay only spends Grok credits when a page asks: X posts about once an hour, the brief every half hour.
+// The page uses only the headline translations in the brief.
 async function loadRelay(path, key, timeout) {
   if (!relay || document.hidden) return;
   try {
@@ -747,13 +758,8 @@ async function loadRelay(path, key, timeout) {
     if (key === 'x' && !state.x) $('#x-note').textContent = 'no posts right now: the relay did not answer.';
   }
   try {
-    if (key === 'brief') {
-      renderBrief();
-      draw(); // translated headlines may have arrived
-    } else {
-      renderX();
-      draw();
-    }
+    if (key === 'x') renderX();
+    draw(); // translated headlines or official posts may have arrived
   } catch (e) {
     console.error(e);
   }
@@ -775,30 +781,25 @@ $('#site-list').replaceChildren(
 );
 $('#show-sites').addEventListener('change', (e) => planes?.showSites(e.target.checked));
 
-$('#range-tabs').replaceChildren(
-  ...RANGES.map(([id, label]) =>
-    h('button', {
-      type: 'button',
-      role: 'tab',
-      'aria-selected': String(id === state.range),
-      onclick: (e) => {
-        state.range = id;
-        for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-selected', String(b === e.currentTarget));
-        draw();
-      },
-    }, label),
-  ),
-);
-
-$('#view-tabs').replaceChildren(
-  ...VIEWS.map(([id, label]) =>
-    h('button', { type: 'button', role: 'tab', 'aria-selected': String(id === state.view), onclick: (e) => {
-      state.view = id;
-      for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-selected', String(b === e.currentTarget));
-      draw();
-    } }, label),
-  ),
-);
+// A row of tabs that sets one field of the page's state.
+function tabs(row, options, field) {
+  row.replaceChildren(
+    ...options.map(([id, label]) =>
+      h('button', {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(id === state[field]),
+        onclick: (e) => {
+          state[field] = id;
+          for (const b of row.children) b.setAttribute('aria-selected', String(b === e.currentTarget));
+          draw();
+        },
+      }, label),
+    ),
+  );
+}
+tabs($('#range-tabs'), RANGES, 'range');
+tabs($('#view-tabs'), VIEWS, 'view');
 
 $('#time-more').addEventListener('click', () => {
   state.allEvents = true;

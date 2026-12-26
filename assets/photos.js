@@ -2,7 +2,6 @@
 // Types not listed here are looked up in the browser when they first appear.
 export const PHOTOS = {
   "Alenia C-27J Spartan": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/90/Alenia_C27J_Spartan_2_%28cropped%29.jpg/330px-Alenia_C27J_Spartan_2_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
-  "Arleigh Burke-class destroyer": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d9/US_Navy_080906-N-1082Z-067_The_guided-missile_destroyer_USS_Roosevelt_%28DDG_80%29_transits_the_Atlantic_Ocean.jpg/330px-US_Navy_080906-N-1082Z-067_The_guided-missile_destroyer_USS_Roosevelt_%28DDG_80%29_transits_the_Atlantic_Ocean.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
   "Beechcraft C-12 Huron": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/ff/U.S._Marine_Corps_C-12W.jpg/330px-U.S._Marine_Corps_C-12W.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
   "Bell Boeing V-22 Osprey": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e3/MV-22_mcas_Miramar_2014.JPG/330px-MV-22_mcas_Miramar_2014.JPG?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
   "Boeing B-52 Stratofortress": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/B-52_Stratofortress_assigned_to_the_307th_Bomb_Wing_%28cropped%29.jpg/330px-B-52_Stratofortress_assigned_to_the_307th_Bomb_Wing_%28cropped%29.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",

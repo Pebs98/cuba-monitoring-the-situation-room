@@ -8,8 +8,6 @@ import { ROLES } from './aircraft.js';
 import { SITES, SITE_KINDS, SITE_SOURCE } from './sites.js';
 
 const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 }; // box drawn on the map
-const REGION = { s: 15, n: 30, w: -92, e: -68 }; // wider box for military aircraft
-const POINTS = [[22.6, -82.6], [21.5, -78.6], [20.3, -74.9]]; // three 250 nautical mile circles cover the island
 const TERRITORIAL_NM = 12;
 
 const PLACES = [
@@ -51,8 +49,6 @@ const COAST = {
 };
 const BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
 const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
-
-const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
 
 // ---------- sources ----------
 // Free ADS-B networks (adsb.fi, adsb.lol, OpenSky) do not let other web pages call them directly.
@@ -139,7 +135,6 @@ export function initPlanes({ onStats }) {
   });
   // On a phone the lists sit below the map, so choosing something in them scrolls back up to it.
   const showMap = () => PHONE.matches && $('#map-slot').scrollIntoView({ block: 'start' });
-  addEventListener('resize', () => { map.invalidateSize(); });
   // The wheel scrolls the page, so it does not zoom the map by itself. A trackpad pinch, or the wheel
   // with Ctrl or Command held, zooms around the pointer.
   map.getContainer().addEventListener('wheel', (e) => {
@@ -151,7 +146,9 @@ export function initPlanes({ onStats }) {
 
   let cubaRings = [];
   let cubaVerts = [];
-  getJson('data/basemap.json', { timeout: 30000 })
+  let coastRead = false; // true once the coastline has loaded or failed
+  // The coastline is a fixed file, so the browser may keep it for as long as the host says.
+  getJson('data/basemap.json', { timeout: 30000, cache: 'default' })
     .then((geo) => {
       const css = getComputedStyle(document.documentElement);
       const v = (name) => css.getPropertyValue(name).trim();
@@ -165,9 +162,15 @@ export function initPlanes({ onStats }) {
       const cuba = geo.features.find((f) => f.properties.a3 === 'CUB');
       cubaRings = cuba.geometry.coordinates.map((p) => p[0]);
       cubaVerts = cubaRings.flat();
+      coastRead = true;
+      for (const c of craft.values()) measure(c); // aircraft that arrived before the coastline
       render();
     })
-    .catch(() => $('#map-status').append(' Base map failed to load.'));
+    .catch(() => {
+      coastRead = true;
+      render();
+      $('#map-status').append(' Base map failed to load.');
+    });
 
   // A latitude and longitude grid and range rings around Havana, for judging distance.
   const HAVANA = [23.113, -82.366];
@@ -182,7 +185,7 @@ export function initPlanes({ onStats }) {
   for (const p of PLACES.filter((p) => p.show)) {
     L.marker([p.lat, p.lon], {
       interactive: false, keyboard: false,
-      icon: L.divIcon({ className: `place${p.base ? ' place-base' : ''}${p.below ? ' place-below' : ''}`, html: `<i></i><span>${p.n}${p.base ? `<em>${p.base}</em>` : ''}</span>`, iconSize: [0, 0] }),
+      icon: L.divIcon({ className: 'place', html: `<i></i><span>${p.n}</span>`, iconSize: [0, 0] }),
     }).addTo(map);
   }
 
@@ -209,16 +212,15 @@ export function initPlanes({ onStats }) {
   map.on('zoomend', zoomClass);
   zoomClass();
 
-  const quakeLayer = L.layerGroup().addTo(map);
   const shipLayer = L.layerGroup().addTo(map);
   const trailLayer = L.layerGroup().addTo(map);
   const acLayer = L.layerGroup().addTo(map);
 
-  const craft = new Map(); // hex -> { a, cls, marker, trail, line, over }
+  const craft = new Map(); // hex -> { a, cls, marker, look, tip, trail, line, over, coast, row, rowSig }
   let selected = null;
   let timer = null;
   const live = { list: null, at: 0, error: '', fails: 0, next: 0 };
-  const snap = { list: null, at: 0, fetched: 0, meta: new Map() };
+  const snap = { list: null, at: 0, fetched: 0, due: Infinity, meta: new Map() }; // due: when the collector last ran, as far as known
   const liveOk = () => !!live.list && Date.now() - live.at < 150000;
   const snapOk = () => !!snap.list && Date.now() - snap.at < 45 * 60000;
 
@@ -238,6 +240,11 @@ export function initPlanes({ onStats }) {
     return Math.round(best);
   }
 
+  function measure(c) {
+    c.over = overCuba(c.a.lat, c.a.lon);
+    c.coast = c.cls === 'mil' ? coastNm(c.a.lat, c.a.lon) : null;
+  }
+
   function where(a) {
     let best = null;
     for (const p of PLACES) {
@@ -248,14 +255,19 @@ export function initPlanes({ onStats }) {
     return `${Math.round(best.d)} nm ${compass(bearing(best.p.lat, best.p.lon, a.lat, a.lon))} of ${best.p.n}`;
   }
 
-  function iconFor(c) {
+  // Gives the marker its icon, unless it already looks right: Leaflet rebuilds an icon each time it is set.
+  function setIcon(c) {
     const a = c.a;
     const glyph =
       a.track == null
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/></svg>'
         : `<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(a.track)}deg)"><path d="${PLANE_PATH}"/></svg>`;
     const label = c.cls !== 'civil' || selected === a.hex ? `<span>${escapeHtml(a.call || a.reg || a.hex.toUpperCase())}</span>` : '';
-    return L.divIcon({ className: `ac ac-${c.cls}${selected === a.hex ? ' ac-sel' : ''}${a.old ? ' ac-old' : ''}`, html: glyph + label, iconSize: [22, 22], iconAnchor: [11, 11] });
+    const className = `ac ac-${c.cls}${selected === a.hex ? ' ac-sel' : ''}${a.old ? ' ac-old' : ''}`;
+    const html = glyph + label;
+    if (c.look === className + html) return;
+    c.look = className + html;
+    c.marker.setIcon(L.divIcon({ className, html, iconSize: [22, 22], iconAnchor: [11, 11] }));
   }
 
   function apply(list) {
@@ -266,24 +278,28 @@ export function initPlanes({ onStats }) {
       let c = craft.get(a.hex);
       const cls = classify(a);
       if (!c) {
-        c = { a, cls, trail: [], marker: null, line: null, over: false };
+        c = { a, cls, trail: [], marker: null, line: null, over: false, coast: null };
         craft.set(a.hex, c);
-        c.marker = L.marker([a.lat, a.lon], { icon: iconFor(c), keyboard: false, zIndexOffset: cls === 'civil' ? 0 : 500 })
+        c.marker = L.marker([a.lat, a.lon], { keyboard: false, zIndexOffset: cls === 'civil' ? 0 : 500 })
           .on('click', () => {
             select(a.hex);
             if (selected && PHONE.matches) $('#ac-card').scrollIntoView({ block: 'nearest' }); // the details sit under the map
-          })
-          .addTo(acLayer);
+          });
       }
       c.a = a;
       c.cls = cls;
-      c.over = overCuba(a.lat, a.lon);
+      measure(c);
       const last = c.trail[c.trail.length - 1];
       if (!last || last[0] !== a.lat || last[1] !== a.lon) c.trail.push([a.lat, a.lon]);
       if (c.trail.length > 60) c.trail.shift();
-      c.marker.setLatLng([a.lat, a.lon]).setIcon(iconFor(c));
+      c.marker.setLatLng([a.lat, a.lon]);
+      setIcon(c);
+      if (!acLayer.hasLayer(c.marker)) c.marker.addTo(acLayer); // a new one, which now has its icon
       // Leaflet treats tooltip strings as HTML, so outside text is escaped first.
-      c.marker.bindTooltip(escapeHtml(`${a.call || a.hex.toUpperCase()} · ${a.type || 'type unknown'} · ${a.ground ? 'on ground' : a.alt != null ? `${num(a.alt)} ft` : 'altitude unknown'}`), { direction: 'top', offset: [0, -10] });
+      const tip = escapeHtml(`${a.call || a.hex.toUpperCase()} · ${a.type || 'type unknown'} · ${a.ground ? 'on ground' : a.alt != null ? `${num(a.alt)} ft` : 'altitude unknown'}`);
+      if (c.tip == null) c.marker.bindTooltip(tip, { direction: 'top', offset: [0, -10] });
+      else if (c.tip !== tip) c.marker.setTooltipContent(tip);
+      c.tip = tip;
     }
     for (const [hex, c] of craft) {
       if (!seen.has(hex)) {
@@ -331,7 +347,7 @@ export function initPlanes({ onStats }) {
     selected = selected === hex ? null : hex;
     for (const k of [prev, selected]) {
       const c = k && craft.get(k);
-      if (c) c.marker.setIcon(iconFor(c));
+      if (c) setIcon(c);
     }
     render();
     const c = selected && craft.get(selected);
@@ -344,14 +360,34 @@ export function initPlanes({ onStats }) {
     if (selected) showMap();
   }
 
+  // A table row is built again only when something it shows has changed.
+  function rowFor(c) {
+    const a = c.a;
+    const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
+    const cells = {
+      sel: selected === a.hex, cls: c.cls, call: a.call, reg: a.reg || a.hex.toUpperCase(), type: a.type, note,
+      alt: a.ground ? 'ground' : a.alt != null ? num(a.alt) : '?', gs: a.gs != null ? num(a.gs) : '?',
+      age: a.old ? Math.max(1, Math.round((Date.now() - a.at) / 60000)) : 0, over: c.over, where: where(a),
+    };
+    const sig = JSON.stringify(cells);
+    if (c.rowSig === sig) return c.row;
+    c.rowSig = sig;
+    c.row = h('tr', { class: `row-${c.cls}${cells.sel ? ' is-sel' : ''}`, tabindex: 0, onclick: () => pick(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), pick(a.hex)) },
+      h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign'), h('small', {}, cells.reg)),
+      h('td', {}, a.type || h('span', { class: 'dim' }, '?'), note ? h('small', {}, note) : null),
+      h('td', { class: 'n' }, cells.alt),
+      h('td', { class: 'n' }, cells.gs),
+      h('td', {}, cells.age ? h('span', { class: 'chip' }, `${cells.age} min ago`) : null, c.over ? h('span', { class: 'chip chip-over' }, 'over Cuba') : null, ' ', cells.where),
+    );
+    return c.row;
+  }
+
   function render() {
     drawTrails();
     const all = [...craft.values()].sort((x, y) => ORDER[x.cls] - ORDER[y.cls] || (x.a.call || 'zz').localeCompare(y.a.call || 'zz'));
     const isLive = liveOk();
     // While live, aircraft known only from the older snapshot are drawn dimmed but not counted.
     const counted = all.filter((c) => !c.a.old);
-    const mil = counted.filter((c) => c.cls === 'mil');
-    const inWatch = counted.filter((c) => inBox(c.a, WATCH));
     const hasSnap = snapOk();
     const snapMin = Math.max(0, Math.round((Date.now() - snap.at) / 60000));
 
@@ -375,19 +411,11 @@ export function initPlanes({ onStats }) {
     const listed = showCivil ? all : all.filter((c) => c.cls !== 'civil');
     const hiddenCivil = all.length - listed.length;
     const body = $('#ac-rows');
-    body.replaceChildren(
-      ...listed.map((c) => {
-        const a = c.a;
-        const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
-        return h('tr', { class: `row-${c.cls}${selected === a.hex ? ' is-sel' : ''}`, tabindex: 0, onclick: () => pick(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), pick(a.hex)) },
-          h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign'), h('small', {}, a.reg || a.hex.toUpperCase())),
-          h('td', {}, a.type || h('span', { class: 'dim' }, '?'), note ? h('small', {}, note) : null),
-          h('td', { class: 'n' }, a.ground ? 'ground' : a.alt != null ? num(a.alt) : '?'),
-          h('td', { class: 'n' }, a.gs != null ? num(a.gs) : '?'),
-          h('td', {}, a.old ? h('span', { class: 'chip' }, `${Math.max(1, Math.round((Date.now() - a.at) / 60000))} min ago`) : null, c.over ? h('span', { class: 'chip chip-over' }, 'over Cuba') : null, ' ', where(a)),
-        );
-      }),
-    );
+    const rows = listed.map(rowFor);
+    // Rows that stay are left where they are, so only what changed is touched.
+    const keep = new Set(rows);
+    for (const r of [...body.children]) if (!keep.has(r)) r.remove();
+    rows.forEach((r, i) => r !== body.children[i] && body.insertBefore(r, body.children[i] || null));
     $('#ac-empty').hidden = listed.length > 0;
     $('#ac-empty').textContent = !(isLive || hasSnap) ? 'Waiting for aircraft data.' : hiddenCivil ? `No military, Cuban-registered or emergency aircraft visible. ${hiddenCivil} civil aircraft are hidden from this list.` : 'No aircraft are reporting a position in the watch area right now.';
     const more = $('#ac-more');
@@ -417,17 +445,12 @@ export function initPlanes({ onStats }) {
       );
     }
 
+    // Until the coastline is in, nothing can be placed over Cuba, and the rules would take that for an empty sky.
+    if (!coastRead) return;
+    // What the indicator rules read: every counted aircraft, with distance to the coast for military ones.
     onStats({
       ok: isLive || hasSnap,
-      stale: !isLive,
-      snapMin,
-      total: inWatch.length,
-      over: counted.filter((c) => c.over).length,
-      mil: mil.map((c) => ({ call: c.a.call || c.a.hex.toUpperCase(), type: c.a.type, over: c.over })),
-      // What the indicator rules read: every counted aircraft, with distance to the coast for military ones.
-      list: counted.map((c) => ({ cls: c.cls === 'mil' ? 'mil' : 'civil', type: c.a.type, call: c.a.call || c.a.hex.toUpperCase(), over: c.over, lat: c.a.lat, lon: c.a.lon, coastNm: c.cls === 'mil' ? coastNm(c.a.lat, c.a.lon) : null })),
-      cuban: counted.filter((c) => c.cls === 'cuban').length,
-      emergency: counted.filter((c) => c.cls === 'emergency').length,
+      list: counted.map((c) => ({ cls: c.cls === 'mil' ? 'mil' : 'civil', type: c.a.type, call: c.a.call || c.a.hex.toUpperCase(), over: c.over, lat: c.a.lat, lon: c.a.lon, coastNm: c.coast })),
     });
   }
 
@@ -435,7 +458,8 @@ export function initPlanes({ onStats }) {
     clearTimeout(timer);
     if (document.hidden) return;
     const now = Date.now();
-    if (now - snap.fetched > 55000) {
+    // The snapshot is read again only when the collector has run since the one in hand.
+    if (now - snap.fetched > 55000 && snap.at < snap.due) {
       snap.fetched = now;
       try {
         const j = await getJson(`data/planes.json?t=${now}`);
@@ -475,21 +499,29 @@ export function initPlanes({ onStats }) {
   // Between refreshes, move each live airborne marker along its heading so the picture does not freeze.
   setInterval(() => {
     if (document.hidden || !document.body.classList.contains('map-live')) return; // no moving parts behind the glass
+    if (!liveOk()) return;
     const now = Date.now();
     for (const c of craft.values()) {
       const a = c.a;
       const dt = (now - a.at) / 1000;
       if (a.old || a.ground || a.track == null || !a.gs || a.gs < 40 || dt > 150 || dt < 0) continue;
-      if (!liveOk()) continue;
       c.marker.setLatLng(project(a.lat, a.lon, a.track, a.gs, dt));
     }
   }, 1000);
 
   $('#show-civil')?.addEventListener('change', render);
-  document.addEventListener('visibilitychange', () => !document.hidden && tick());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    snap.due = Infinity; // the collector has probably run in the meantime, so look at once
+    tick();
+  });
   tick();
 
   return {
+    // Told when the collector last ran, so that tick() knows whether a newer snapshot exists.
+    expectSnapshot(at) {
+      snap.due = Date.parse(at);
+    },
     // Show or hide the fixed sites.
     showSites(on) {
       if (on) siteLayer.addTo(map);
@@ -561,14 +593,6 @@ export function initPlanes({ onStats }) {
       unplacedBox.hidden = !unplaced.length;
       unplacedBox.replaceChildren(h('b', {}, 'Reported off Cuba, place not given'), ...unplaced.map((n) => h('span', {}, n)));
       return out;
-    },
-    setQuakes(items) {
-      quakeLayer.clearLayers();
-      for (const q of items || []) {
-        L.circleMarker([q.lat, q.lon], { radius: 3 + Math.max(0, q.mag - 2.5) * 3, className: 'quake', weight: 1.2 })
-          .bindTooltip(escapeHtml(`Earthquake, magnitude ${q.mag}. ${q.place}`))
-          .addTo(quakeLayer);
-      }
     },
   };
 }

@@ -20,7 +20,16 @@ export function h(tag, attrs = {}, ...kids) {
   return node;
 }
 
-export const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
+// Replaces what an element holds only when the new content differs. Lists that are worked out again on
+// every update then cause no repaint, and keep keyboard focus and selected text, while nothing changed.
+// Not for content with event listeners: two nodes that differ only in those count as the same.
+export function refill(el, ...content) {
+  const next = el.cloneNode(false);
+  next.append(...content);
+  if (!next.isEqualNode(el)) el.replaceChildren(...next.childNodes);
+}
+
+const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
 
 export function link(href, text, cls) {
   return h('a', { href: safeUrl(href), target: '_blank', rel: 'noopener noreferrer', class: cls }, text);
@@ -82,4 +91,9 @@ export function pointInRing(lat, lon, ring) {
   return inside;
 }
 
-export const num = (n, digits = 0) => (n == null || Number.isNaN(n) ? 'n/a' : Number(n).toLocaleString('en-US', { maximumFractionDigits: digits }));
+const numberFormats = []; // by digits after the point
+export function num(n, digits = 0) {
+  if (n == null || Number.isNaN(n)) return 'n/a';
+  numberFormats[digits] ||= new Intl.NumberFormat('en-US', { maximumFractionDigits: digits });
+  return numberFormats[digits].format(Number(n));
+}
