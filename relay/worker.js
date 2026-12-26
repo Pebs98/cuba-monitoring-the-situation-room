@@ -11,7 +11,8 @@
 //                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 60).
 //                 Needs XAI_API_KEY.
 //
-//   GET  /brief   A short situation summary and the three most recent corroborated events, written by
+//   GET  /brief   A short situation summary and up to three recent events that three or more separate outlets
+//                 (or an official source) reported, written by
 //                 Grok from the headlines the collector already gathered (NEWS_URL). No web or X search,
 //                 so a refresh costs a little under one US cent. Kept for BRIEF_TTL_MIN minutes (default 30),
 //                 with at most BRIEF_DAILY_MAX a day (default 36) and BRIEF_TOTAL_MAX ever (default 450).
@@ -99,24 +100,24 @@ function stories(items) {
 }
 
 // What Grok may use: recent headlines for the summary, and the events that count as corroborated.
-// Corroborated means two or more separate outlets outside Cuban state media carried the story,
-// or it comes from an official source. Rumors and social posts never count.
-export function briefPack(items, now) {
-  const recent = items
-    .filter((i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false && now - Date.parse(i.ts) < 24 * 3600e3)
+// Corroborated means three or more separate outlets outside Cuban state media carried the story
+// within two days, or it comes from an official source. Rumors and social posts never count.
+export function briefPack(items, now, minOutlets = 3) {
+  const press = items
+    .filter((i) => i.lane !== 'rumor' && i.lane !== 'accounts' && i.major !== false && now - Date.parse(i.ts) < 48 * 3600e3)
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   const events = [];
-  for (const c of stories(recent)) {
+  for (const c of stories(press)) {
     const outlets = [...new Set(c.items.filter((i) => i.lane !== 'state').map((i) => i.sourceName))];
     const official = c.items.find((i) => i.lane === 'official');
-    if (outlets.length < 2 && !official) continue;
+    if (outlets.length < minOutlets && !official) continue;
     // Lead with an English headline when there is one, and with the earliest report's time.
     const lead = c.items.find((i) => i.lang === 'en') || c.items[0];
     const first = c.items.reduce((a, b) => (Date.parse(a.ts) < Date.parse(b.ts) ? a : b));
-    events.push({ title: lead.title, url: lead.url, ts: first.ts, latest: c.items[0].ts, outlets: outlets.slice(0, 6), official: !!official });
+    events.push({ title: lead.title, url: lead.url, ts: first.ts, outlets: outlets.slice(0, 6), official: !!official });
     if (events.length >= 30) break;
   }
-  const headlines = recent.slice(0, 70).map((i) => ({ title: i.title, source: i.sourceName, lane: i.lane, ts: i.ts }));
+  const headlines = press.filter((i) => now - Date.parse(i.ts) < 24 * 3600e3).slice(0, 70).map((i) => ({ title: i.title, source: i.sourceName, lane: i.lane, ts: i.ts }));
   return { events, headlines };
 }
 
@@ -128,9 +129,10 @@ async function askBrief(env, pack, lastModel) {
     'Plain English, past or present tense, no adjectives of alarm. Spell out every acronym the first time it appears, for example "Federal Aviation Administration (FAA)".\n\n' +
     '1. "summary": exactly 3 or 4 sentences, written as one connected paragraph and not as a list of headlines: what is happening now, what changed in the past day, and what remains unclear or disputed. ' +
     'Attribute contested claims to who makes them (for example "Cuban state media say").\n' +
-    '2. "events": the 3 most recent distinct events from the CORROBORATED list. Each was carried by two or more separate outlets or comes from an official source. ' +
+    '2. "events": up to 3 of the most recent distinct events from the CORROBORATED list. Each was carried by three or more separate outlets or comes from an official source. ' +
     'An event is something a government, military, company or official did or announced, or something that physically happened (a movement, an order, an outage, an arrest). ' +
-    'Skip analysis, explainers, opinion, statistics and background pieces, even if they are newer. Never pick two entries about the same event. ' +
+    'Skip analysis, explainers, opinion, statistics and background pieces, even if they are newer. Never pick two entries about the same event: give fewer than 3 instead. ' +
+    'State only what the headline itself says, and copy names of countries and organisations exactly as they appear there. ' +
     'For each give its id and one sentence saying what happened. Newest first.\n\n' +
     'Return ONLY a JSON object {"summary": "...", "events": [{"id": 0, "text": "..."}]}, with no prose and no code fence.\n\n' +
     `Time now (UTC): ${hhmm(Date.now())}\n\nCORROBORATED (id | first reported, UTC | headline | carried by):\n` +
@@ -161,7 +163,7 @@ async function askBrief(env, pack, lastModel) {
       .map((e) => {
         const src = pack.events[e.id];
         // Links, times and outlet names come from the collected data, never from the model.
-        return { text: String(e.text).replace(/\s+/g, ' ').trim().slice(0, 320), ts: src.ts, url: src.url, outlets: src.outlets, official: src.official };
+        return { text: String(e.text).replace(/\s+/g, ' ').trim().slice(0, 320), headline: src.title, ts: src.ts, url: src.url, outlets: src.outlets, official: src.official };
       });
     const summary = String(parsed.summary || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
     if (!summary) throw new Error('Grok returned an empty summary');
@@ -272,7 +274,7 @@ export class Hub {
       try {
         const news = await (await fetch(env.NEWS_URL, { headers: { 'User-Agent': 'cuba-situation-room-relay/1.0' } })).json();
         const newsAt = Date.parse(news.generatedAt) || 0;
-        const pack = briefPack(news.items || [], now);
+        const pack = briefPack(news.items || [], now, setting(env.BRIEF_MIN_OUTLETS, 3));
         if (pack.headlines.length < 5) throw new Error('too few recent headlines to write from');
         await this.storage.put('briefTotal', total + 1); // counted only once a paid call is about to be made
         const fresh = { ...(await askBrief(env, pack, cached.model)), at: now, written: now, newsAt, day, count: count + 1, error: '' };

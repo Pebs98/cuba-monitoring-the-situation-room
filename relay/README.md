@@ -5,7 +5,7 @@ A small Cloudflare Worker (the free plan is enough) that gives the page two thin
 - **Live aircraft.** Aircraft networks do not let web pages call them, and they refuse requests from Cloudflare. So while someone has the page open, the GitHub workflow in `.github/workflows/live.yml` reads aircraft every 20 seconds and pushes them to the relay, and the page reads them from there. When nobody is watching, nothing runs. After opening the page it takes 5 to 15 minutes for the feed to start, because GitHub starts scheduled jobs late.
 - **Posts from X**, found by Grok (the xAI API). Credits are only spent when someone has the page open. Each answer is kept for two hours, and there are at most 6 refreshes a day (about 10 US cents each).
 
-- **The situation brief**, a short AI summary plus the three most recent events that two or more separate outlets (or an official source) reported. Grok writes it from the headlines the collector already gathered, with no search, so a refresh costs a little under one US cent. It is written only when someone has the page open and kept for 30 minutes.
+- **The situation brief**, a short AI summary plus up to three recent events that three or more separate outlets (or an official source) reported. Grok writes it from the headlines the collector already gathered, with no search, so a refresh costs a little under one US cent. It is written only when someone has the page open and kept for 30 minutes.
 
 ## Set up
 

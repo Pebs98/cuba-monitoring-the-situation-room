@@ -382,11 +382,13 @@ function renderBrief() {
       h('li', {},
         link(e.url, e.text),
         h('div', { class: 'meta' }, h('time', { datetime: e.ts, title: havanaTime(e.ts) }, since(e.ts)), ` · ${e.official ? 'Official source. ' : ''}Reported by ${e.outlets.slice(0, 4).join(', ')}${e.outlets.length > 4 ? ` and ${e.outlets.length - 4} more` : ''}`),
+        // The headline as published, so the AI's sentence can be checked against it at a glance.
+        e.headline ? h('div', { class: 'meta orig' }, `Headline: ${e.headline}`) : null,
       ),
     ),
   );
   empty.hidden = (b.events || []).length > 0;
-  empty.textContent = 'No event in the past 24 hours was carried by two separate outlets or an official source.';
+  empty.textContent = 'No event in the past two days was carried by three separate outlets or an official source.';
   const stale = b.newsAt && Date.now() - b.newsAt > 2 * 3600e3;
   note.textContent = `Written ${since(b.written || b.at)}${b.newsAt ? ` from headlines collected ${since(b.newsAt)}` : ''}${stale ? '. The collector is running late, so this may be out of date' : ''}${b.spent ? '. The Grok budget set in the relay is used up' : b.capped ? ". Today's refresh limit is reached" : b.error ? '. The last refresh failed' : ''}`;
 }
