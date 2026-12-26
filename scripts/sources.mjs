@@ -20,7 +20,7 @@ export const SOURCES = [
   { id: 'oncuba', name: 'OnCuba News', kind: 'rss', lane: 'independent', lang: 'es', url: 'https://oncubanews.com/feed/' },
   { id: 'translatingcuba', name: 'Translating Cuba', kind: 'rss', lane: 'independent', lang: 'en', url: 'https://translatingcuba.com/feed/' },
   { id: 'gnews-indep', name: 'Independent outlets (search)', kind: 'rss', lane: 'independent', lang: 'es', url: gnews('site:cubanet.org OR site:adncuba.com OR site:periodicocubano.com OR site:cubaheadlines.com when:2d', ...ES), google: true, trusted: true },
-  { id: 'marti', name: 'Martí Noticias (US-funded)', kind: 'rss', lane: 'independent', lang: 'es', url: gnews('site:martinoticias.com when:2d', ...ES) },
+  { id: 'marti', name: 'Martí Noticias (US-funded)', kind: 'rss', lane: 'independent', lang: 'es', url: gnews('site:martinoticias.com when:2d', ...ES), google: true, trusted: true },
 
   // Cuban state media
   { id: 'granma', name: 'Granma', kind: 'rss', lane: 'state', lang: 'es', url: 'https://www.granma.cu/feed' },

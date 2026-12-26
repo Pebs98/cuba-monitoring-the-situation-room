@@ -151,7 +151,7 @@ function renderWire() {
   const posts = items.filter((i) => i.lane === 'accounts').slice(0, 40);
   $('#x-posts').replaceChildren(...posts.map((i) => itemNode(i, { showLane: false })));
   const x = state.x;
-  const extra = x?.capped ? " Today's refresh limit is reached." : x?.error ? ` The last refresh failed (${x.error}).` : '';
+  const extra = x?.spent ? ' The Grok budget set in the relay is used up, so these will not refresh.' : x?.capped ? " Today's refresh limit is reached." : x?.error ? ` The last refresh failed (${x.error}).` : '';
   $('#x-note').textContent = !PLANE_RELAY
     ? 'X offers no free feed, so each account opens on X. Live posts need the relay with a Grok key.'
     : !x
@@ -297,18 +297,31 @@ function renderDirectory() {
 
 // ---------- data loop ----------
 
+// One panel failing on odd data must not blank the others.
+function renderAll() {
+  for (const draw of [renderNewsTiles, renderSignalTiles, renderWire, renderSignals, renderHealth]) {
+    try {
+      draw();
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+
+// The small status file says when the collector last ran. The larger files are fetched only when that changes.
+let loadedAt = '';
 async function load() {
   const t = Date.now();
   const grab = (name) => getJson(`data/${name}.json?t=${t}`).catch(() => null);
-  const [news, signals, status] = await Promise.all([grab('news'), grab('signals'), grab('status')]);
-  if (news) state.news = news;
-  if (signals) state.signals = signals;
+  const status = await grab('status');
   if (status) state.status = status;
-  renderNewsTiles();
-  renderSignalTiles();
-  renderWire();
-  renderSignals();
-  renderHealth();
+  if (status?.generatedAt !== loadedAt || !state.news) {
+    const [news, signals] = await Promise.all([grab('news'), grab('signals')]);
+    if (news) state.news = news;
+    if (signals) state.signals = signals;
+    if (news && signals && status) loadedAt = status.generatedAt;
+  }
+  renderAll();
 }
 
 // X posts: the relay only spends Grok credits when a page asks, and at most once every two hours.
@@ -339,4 +352,8 @@ loadX();
 setInterval(loadX, 10 * 60000);
 setInterval(() => !document.hidden && load(), 60000);
 setInterval(() => { renderNewsTiles(); renderHealth(); }, 30000);
-document.addEventListener('visibilitychange', () => !document.hidden && load());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  load();
+  if (!state.x) loadX();
+});

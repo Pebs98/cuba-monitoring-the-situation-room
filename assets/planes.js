@@ -202,7 +202,8 @@ export function initPlanes({ onStats }) {
       if (!last || last[0] !== a.lat || last[1] !== a.lon) c.trail.push([a.lat, a.lon]);
       if (c.trail.length > 60) c.trail.shift();
       c.marker.setLatLng([a.lat, a.lon]).setIcon(iconFor(c));
-      c.marker.bindTooltip(`${a.call || a.hex.toUpperCase()} · ${a.type || 'type unknown'} · ${a.ground ? 'on ground' : a.alt != null ? `${num(a.alt)} ft` : 'altitude unknown'}`, { direction: 'top', offset: [0, -10] });
+      // Leaflet treats tooltip strings as HTML, so outside text is escaped first.
+      c.marker.bindTooltip(escapeHtml(`${a.call || a.hex.toUpperCase()} · ${a.type || 'type unknown'} · ${a.ground ? 'on ground' : a.alt != null ? `${num(a.alt)} ft` : 'altitude unknown'}`), { direction: 'top', offset: [0, -10] });
     }
     for (const [hex, c] of craft) {
       if (!seen.has(hex)) {
@@ -260,9 +261,11 @@ export function initPlanes({ onStats }) {
   function render() {
     drawTrails();
     const all = [...craft.values()].sort((x, y) => ORDER[x.cls] - ORDER[y.cls] || (x.a.call || 'zz').localeCompare(y.a.call || 'zz'));
-    const mil = all.filter((c) => c.cls === 'mil');
-    const inWatch = all.filter((c) => inBox(c.a, WATCH));
     const isLive = liveOk();
+    // While live, aircraft known only from the older snapshot are drawn dimmed but not counted.
+    const counted = all.filter((c) => !c.a.old);
+    const mil = counted.filter((c) => c.cls === 'mil');
+    const inWatch = counted.filter((c) => inBox(c.a, WATCH));
     const hasSnap = snapOk();
     const snapMin = Math.max(0, Math.round((Date.now() - snap.at) / 60000));
 
@@ -328,10 +331,10 @@ export function initPlanes({ onStats }) {
       stale: !isLive,
       snapMin,
       total: inWatch.length,
-      over: all.filter((c) => c.over).length,
+      over: counted.filter((c) => c.over).length,
       mil: mil.map((c) => ({ call: c.a.call || c.a.hex.toUpperCase(), type: c.a.type, over: c.over })),
-      cuban: all.filter((c) => c.cls === 'cuban').length,
-      emergency: all.filter((c) => c.cls === 'emergency').length,
+      cuban: counted.filter((c) => c.cls === 'cuban').length,
+      emergency: counted.filter((c) => c.cls === 'emergency').length,
     });
   }
 
@@ -397,7 +400,7 @@ export function initPlanes({ onStats }) {
       quakeLayer.clearLayers();
       for (const q of items || []) {
         L.circleMarker([q.lat, q.lon], { radius: 3 + Math.max(0, q.mag - 2.5) * 3, className: 'quake', weight: 1.2 })
-          .bindTooltip(`Earthquake, magnitude ${q.mag}. ${q.place}`)
+          .bindTooltip(escapeHtml(`Earthquake, magnitude ${q.mag}. ${q.place}`))
           .addTo(quakeLayer);
       }
     },

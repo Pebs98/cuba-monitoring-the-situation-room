@@ -33,4 +33,4 @@ Then set `PLANE_RELAY` in `assets/config.js` to the worker's address.
 
 ## Settings
 
-Plain variables in `wrangler.toml` under `[vars]`: `X_TTL_MIN` (minutes an X answer is kept, set to 120), `X_DAILY_MAX` (refreshes a day, set to 6), and optionally `XAI_MODEL`, `XAI_BASE_URL`.
+Plain variables in `wrangler.toml` under `[vars]`: `X_TTL_MIN` (minutes an X answer is kept, set to 120), `X_DAILY_MAX` (refreshes a day, set to 6, 0 switches X posts off), `X_TOTAL_MAX` (refreshes ever, set to 75: raise it when you add credit), `ALLOWED_ORIGIN` (the site's address: only it counts as someone watching or may start a paid refresh), and optionally `XAI_MODEL`, `XAI_BASE_URL`.

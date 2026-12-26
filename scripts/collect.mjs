@@ -13,7 +13,7 @@ const DATA = path.join(ROOT, 'data');
 const STATE = path.join(ROOT, '.state'); // restored between runs by the workflow cache
 const UA = 'Mozilla/5.0 (compatible; situation-room-collector/1.0)';
 const KEEP_HOURS = 72;
-const MAX_ITEMS = 700;
+const MAX_ITEMS = 1000;
 const now = Date.now();
 
 // ---------- helpers ----------
@@ -53,10 +53,12 @@ const NAMED = {
   ndash: '–', mdash: '—', hellip: '…',
 };
 
+const codePoint = (n) => (n >= 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : ''); // junk numbers become nothing
+
 export function decodeEntities(s) {
   return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => codePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => codePoint(Number(d)))
     .replace(/&(\w+);/g, (m, n) => NAMED[n] ?? m);
 }
 
@@ -144,7 +146,6 @@ async function readSource(src) {
         return { ...it, title, summary: '' }; // Google's description repeats the headline
       });
     }
-    if (src.id === 'marti') items = items.map((it) => ({ ...it, title: it.title.replace(/ - Mart[ií] Noticias$/i, ''), summary: '', publisher: '' }));
     return items;
   }
   if (src.kind === 'telegram') return parseTelegram(await getText(`https://t.me/s/${src.channel}`), src.channel);
@@ -177,20 +178,40 @@ async function collectNews(prevStatus) {
   for (const it of previous.items || []) byKey.set(it.id, it);
   const status = [];
 
-  const results = await Promise.all(
-    SOURCES.map(async (src) => {
-      const t0 = Date.now();
-      try {
-        const items = await readSource(src);
-        return { src, items, ms: Date.now() - t0 };
-      } catch (e) {
-        return { src, error: why(e), ms: Date.now() - t0 };
-      }
-    }),
-  );
+  const read = async (src) => {
+    const t0 = Date.now();
+    try {
+      const items = await readSource(src);
+      return { src, items, ms: Date.now() - t0 };
+    } catch (e) {
+      return { src, error: why(e), ms: Date.now() - t0 };
+    }
+  };
+  const results = await Promise.all(SOURCES.filter((s) => !s.google).map(read));
 
-  for (const { src, items, error, ms } of results) {
+  // Google News turns away bursts, so its searches run one at a time, and only every 15 minutes.
+  const googleFile = path.join(STATE, 'google.json');
+  const googleDue = now - (readJson(googleFile, {}).at || 0) >= 14 * 60000;
+  let blocked = false;
+  for (const src of SOURCES.filter((s) => s.google)) {
+    if (!googleDue || blocked) {
+      results.push({ src, wait: true });
+      continue;
+    }
+    const r = await read(src);
+    results.push(r);
+    if (/HTTP (429|503)/.test(r.error || '')) blocked = true; // told to slow down: leave the rest for the next turn
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  if (googleDue) fs.writeFileSync(googleFile, JSON.stringify({ at: now }));
+
+  for (const { src, items, error, ms, wait } of results) {
     const prev = prevStatus.find((s) => s.id === src.id);
+    if (wait) {
+      // Not this source's turn: its earlier items stay, and so does its last result.
+      status.push(prev || { id: src.id, name: src.name, group: src.lane, ok: false, off: true, count: 0, ms: 0, error: 'Waiting for its first turn', lastOk: null });
+      continue;
+    }
     const social = ['bluesky', 'mastodon'].includes(src.kind);
     let kept = 0;
     const parsed = (items || []).length;
@@ -200,14 +221,17 @@ async function collectNews(prevStatus) {
       if (src.filter && !aboutCuba(text)) continue;
       // Open social search is noisy: keep posts that mention Cuba and say something.
       if ((src.kind === 'bluesky' || src.kind === 'mastodon') && (!aboutCuba(text) || raw.title.length < 80 || /^(https?:\/\/|www\.)/i.test(raw.title))) continue;
-      const ts = raw.ts && raw.ts <= now + 3600e3 ? raw.ts : now;
+      if (!raw.ts || raw.ts > now + 3600e3) continue; // undated or future-dated: it would keep coming back as new
+      const ts = Math.min(raw.ts, now);
       if (now - ts > (src.keepDays ? src.keepDays * 24 : KEEP_HOURS) * 3600e3) continue;
       const id = norm(raw.title).slice(0, 90);
       if (!id) continue;
       kept++;
       const old = byKey.get(id);
-      // A headline already seen keeps its first sighting; a dedicated outlet wins over a search hit.
-      if (old && !(old.google && !src.google)) continue;
+      // A headline already seen keeps its first sighting. Two exceptions: a dedicated outlet wins over a
+      // search hit, and a press item wins over a social post. A social post never replaces a press item.
+      const press = src.lane !== 'rumor';
+      if (old && !(press && (old.lane === 'rumor' || (old.google && !src.google)))) continue;
       const pub = norm(raw.publisher || '');
       const major = !src.google || !!src.trusted || MAJOR.some((m) => pub === norm(m) || pub.startsWith(norm(m) + ' '));
       const tags = Object.entries(TAGS).filter(([, re]) => re.test(text)).map(([k]) => k);
@@ -243,10 +267,11 @@ async function collectNews(prevStatus) {
     });
   }
 
-  const items = [...byKey.values()]
+  const live = [...byKey.values()]
     .filter((it) => (it.keepUntil ? Date.parse(it.keepUntil) > now : now - Date.parse(it.ts) <= KEEP_HOURS * 3600e3))
-    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))
-    .slice(0, MAX_ITEMS);
+    .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  // The cap trims the oldest ordinary items first. Long-kept official items are few and stay.
+  const items = [...live.filter((it) => !it.keepUntil).slice(0, MAX_ITEMS), ...live.filter((it) => it.keepUntil)].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   return { news: { generatedAt: new Date(now).toISOString(), items }, status };
 }
 
@@ -312,7 +337,7 @@ const SIGNALS = {
     for (const s of found) {
       if (!['bgp', 'ping-slash24'].includes(s.datasource)) continue;
       const step = s.step || s.nativeStep || 300;
-      let pts = s.values.map((v, i) => [(s.from + i * step) * 1000, v]).filter((p) => typeof p[1] === 'number');
+      let pts = s.values.map((v, i) => [(s.from + i * step) * 1000, v]).filter((p) => Number.isFinite(p[1]));
       if (pts.length < 10) continue;
       const stride = Math.ceil(pts.length / 340);
       if (stride > 1) pts = pts.filter((_, i) => i % stride === 0 || i === pts.length - 1);
@@ -331,14 +356,25 @@ const SIGNALS = {
 
   // GDELT: Global Database of Events, Language and Tone. Share of world news coverage mentioning Cuba.
   async attention() {
-    const j = await getJson('https://api.gdeltproject.org/api/v2/doc/doc?query=cuba&mode=timelinevol&format=json&timespan=7d', { timeout: 45000 });
+    // GDELT allows one request every 5 seconds from an address, and GitHub's addresses are shared: retry.
+    const url = 'https://api.gdeltproject.org/api/v2/doc/doc?query=cuba&mode=timelinevol&format=json&timespan=7d';
+    let j;
+    for (let tries = 0; ; tries++) {
+      try {
+        j = await getJson(url, { timeout: 45000 });
+        break;
+      } catch (e) {
+        if (tries >= 2 || !/HTTP 429/.test(e.message)) throw e;
+        await new Promise((r) => setTimeout(r, 7000));
+      }
+    }
     const data = j.timeline?.[0]?.data || [];
     const points = data
       .map((d) => {
         const m = String(d.date).match(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/);
         return m ? [Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]), Number(d.value)] : null;
       })
-      .filter(Boolean);
+      .filter((p) => p && Number.isFinite(p[1]));
     if (points.length < 5) throw new Error('no timeline');
     // Hourly points are noisy: average into 3-hour buckets.
     const buckets = new Map();
@@ -402,6 +438,9 @@ const SIGNAL_NAMES = {
   storms: 'Tropical storms (National Hurricane Center)',
 };
 
+// Minutes between readings of each signal. The collector runs more often than these sources change.
+const SIGNAL_EVERY = { quakes: 10, weather: 10, internet: 15, attention: 30, markets: 10, storms: 30 };
+
 async function collectSignals(prevStatus) {
   const previous = readJson(path.join(STATE, 'signals.json'), {});
   const out = { generatedAt: new Date(now).toISOString() };
@@ -410,6 +449,12 @@ async function collectSignals(prevStatus) {
     Object.entries(SIGNALS).map(async ([key, fn]) => {
       const t0 = Date.now();
       const prev = prevStatus.find((s) => s.id === `sig-${key}`);
+      const last = previous[key];
+      if (last?.ok && prev && now - Date.parse(last.at) < SIGNAL_EVERY[key] * 60000 - 60000) {
+        out[key] = last; // still fresh: not this signal's turn
+        status.push(prev);
+        return;
+      }
       try {
         out[key] = { ok: true, at: new Date(now).toISOString(), ...(await fn()) };
         status.push({ id: `sig-${key}`, name: SIGNAL_NAMES[key], group: 'signal', ok: true, count: 1, ms: Date.now() - t0, error: '', lastOk: new Date(now).toISOString() });

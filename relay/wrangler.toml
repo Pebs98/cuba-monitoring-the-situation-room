@@ -6,6 +6,10 @@ compatibility_date = "2026-06-01"
 [vars]
 X_TTL_MIN = "120"
 X_DAILY_MAX = "6"
+# Refreshes allowed in total, ever. Raise it when you add credit. 75 is about 7.50 US dollars.
+X_TOTAL_MAX = "75"
+# Only this site counts as someone watching, and only it may start a paid refresh.
+ALLOWED_ORIGIN = "https://pebs98.github.io"
 
 [[durable_objects.bindings]]
 name = "HUB"

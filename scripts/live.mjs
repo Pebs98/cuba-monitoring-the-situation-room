@@ -14,12 +14,13 @@ const MAX_MS = (Number(process.env.LIVE_MAX_MIN) || 25) * 60000;
 const EVERY_MS = 20000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// true or false as the relay says; null when it could not be reached.
 async function wanted() {
   try {
     const res = await fetch(`${relay}/wanted`, { signal: AbortSignal.timeout(10000) });
-    return res.ok && (await res.json()).wanted === true;
+    return res.ok ? (await res.json()).wanted === true : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -27,7 +28,7 @@ if (!relay) {
   console.log('Live feed is off: PLANE_RELAY is empty in assets/config.js.');
   process.exit(process.argv.includes('--check') ? 1 : 0);
 }
-if (process.argv.includes('--check')) process.exit((await wanted()) ? 0 : 1);
+if (process.argv.includes('--check')) process.exit((await wanted()) === true ? 0 : 1);
 if (!token) {
   console.log('Live feed is off: the INGEST_TOKEN secret is not set.');
   process.exit(0);
@@ -37,9 +38,18 @@ const start = Date.now();
 let pushed = 0;
 let failed = 0;
 let stillWanted = false;
+let unreachable = 0;
 while (Date.now() - start < MAX_MS) {
   const t0 = Date.now();
-  stillWanted = await wanted();
+  const answer = await wanted();
+  // One network blip should not end the feed: stop on a clear "no", or after three misses in a row.
+  if (answer === null) {
+    if (++unreachable >= 3) break;
+    await sleep(5000);
+    continue;
+  }
+  unreachable = 0;
+  stillWanted = answer;
   if (!stillWanted) break;
   try {
     const { ac } = await fetchAircraft();
@@ -60,4 +70,5 @@ while (Date.now() - start < MAX_MS) {
 }
 console.log(`${pushed} updates pushed, ${failed} failed, ${stillWanted ? 'someone is still watching' : 'nobody is watching'}.`);
 // Tell the workflow to start the next run straight away if people are still watching.
-if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `again=${stillWanted}\n`);
+// Not when every push failed: the schedule will try again, without a tight restart loop.
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `again=${stillWanted && pushed > 0}\n`);

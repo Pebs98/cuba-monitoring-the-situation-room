@@ -7,12 +7,20 @@
 //                 Aircraft networks refuse requests from Cloudflare, so GitHub fetches and pushes them,
 //                 and only while /wanted says someone is watching.
 //   GET  /x       Posts from X, found by Grok (xAI API). Runs only when a page asks, so no credits are
-//                 spent while nobody is looking. Each answer is kept for X_TTL_MIN minutes (default 60)
-//                 and there are at most X_DAILY_MAX refreshes a day (default 12). Needs XAI_API_KEY.
+//                 spent while nobody is looking. Each answer is kept for X_TTL_MIN minutes (default 120),
+//                 with at most X_DAILY_MAX refreshes a day (default 6) and X_TOTAL_MAX ever (default 75).
+//                 Needs XAI_API_KEY.
+//
+// If ALLOWED_ORIGIN is set, only requests from that site count as someone watching or may start a
+// paid refresh. A determined outsider can fake that, which is why the total cap exists.
 
 const X_HANDLES = ['DiazCanelB', 'BrunoRguezP', 'CubaMINREX', 'CarlosFdeCossio', 'SecRubio', 'WHAAsstSecty', 'USEmbCuba', 'Southcom', '14ymedio', 'MarioJPenton'];
-const X_MODELS = ['grok-4-1-fast', 'grok-4-fast', 'grok-4'];
+const X_MODELS = ['grok-4-1-fast', 'grok-4-fast']; // the cheap search models only: never fall through to a dearer one
 const WANTED_MS = 10 * 60000;
+
+// A setting counts when it is a number, including 0. Anything else falls back to the default.
+const setting = (v, fallback) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? fallback : Number(v));
+const fromSite = (request, env) => !env.ALLOWED_ORIGIN || request.headers.get('Origin') === env.ALLOWED_ORIGIN;
 
 const json = (body, maxAge = 0, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
@@ -80,8 +88,8 @@ export class Hub {
     // So what must outlive a nap is also written to its storage.
     if (url.pathname === '/cuba') {
       const now = Date.now();
-      this.wantedAt = now;
-      if (now - this.wantedSaved > 60000) {
+      if (fromSite(request, this.env)) this.wantedAt = now;
+      if (this.wantedAt === now && now - this.wantedSaved > 60000) {
         this.wantedSaved = now;
         await this.storage.put('wantedAt', now);
       }
@@ -102,33 +110,38 @@ export class Hub {
       await this.storage.put('planes', this.planes);
       return json({ ok: true, count: this.planes.ac.length });
     }
-    if (url.pathname === '/x') return json(await this.xPosts(), 60);
+    if (url.pathname === '/x') return json(await this.xPosts(fromSite(request, this.env)), 60);
     return new Response('Use /cuba, /wanted or /x', { status: 404 });
   }
 
-  async xPosts() {
+  async xPosts(mayRefresh) {
     const env = this.env;
-    const ttl = (Number(env.X_TTL_MIN) || 60) * 60000;
-    const dailyMax = Number(env.X_DAILY_MAX) || 12;
+    const ttl = setting(env.X_TTL_MIN, 120) * 60000;
+    const dailyMax = setting(env.X_DAILY_MAX, 6);
+    const totalMax = setting(env.X_TOTAL_MAX, 75);
     const cached = (await this.storage.get('x')) || { at: 0, accounts: [], chatter: [] };
     const now = Date.now();
-    if (now - cached.at < ttl) return cached;
+    if (now - cached.at < ttl || !mayRefresh) return cached;
     if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
+    if (dailyMax <= 0 || totalMax <= 0) return { ...cached, off: 'X posts are switched off in the relay settings' };
     const day = new Date(now).toISOString().slice(0, 10);
     const count = cached.day === day ? cached.count || 0 : 0;
+    const total = (await this.storage.get('xTotal')) || 0;
+    if (total >= totalMax) return { ...cached, spent: true };
     if (count >= dailyMax) return { ...cached, capped: true };
 
     this.pendingX ||= (async () => {
       // Mark the refresh as taken before calling Grok, so parallel visitors do not each pay for one.
       const taken = { ...cached, at: now, day, count: count + 1, error: '' };
       await this.storage.put('x', taken);
+      await this.storage.put('xTotal', total + 1);
       try {
         const fresh = { ...(await askGrok(env, cached.model)), at: now, fetched: now, day, count: count + 1, error: '' };
         await this.storage.put('x', fresh);
         return fresh;
       } catch (e) {
-        // Keep the old posts, note the problem, and allow another try in 15 minutes.
-        const failed = { ...taken, at: now - ttl + 15 * 60000, error: String(e.message || e).slice(0, 160) };
+        // Keep the old posts, note the problem, and allow another try in an hour.
+        const failed = { ...taken, at: now - ttl + Math.min(ttl, 60 * 60000), error: String(e.message || e).slice(0, 160) };
         await this.storage.put('x', failed);
         return failed;
       }
