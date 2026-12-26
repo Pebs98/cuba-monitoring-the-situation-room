@@ -5,6 +5,8 @@ import { lineChart, sparkline } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
 import { assess, LEVELS, TOPIC_NAME } from './watch.js';
+import { AIRCRAFT, shipInfo } from './arsenal.js';
+import { PHOTOS } from './photos.js';
 
 const STATE_WORD = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No data' };
 const VIEWS = [['corroborated', 'Corroborated'], ['all', 'All reports']];
@@ -14,7 +16,7 @@ const OUTLETS = [
   { handle: 'CNN', name: 'CNN', mark: 'CNN', cls: 'cnn' },
 ];
 const LANG = { es: 'Spanish', pt: 'Portuguese', fr: 'French', it: 'Italian', de: 'German', ru: 'Russian', zh: 'Chinese' };
-const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated' };
+const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', ships: [], milGroups: new Map() };
 const relay = (PLANE_RELAY || '').replace(/\/$/, '');
 let planes = null;
 
@@ -130,16 +132,137 @@ function renderX() {
 
   // Ships go to the map and to the list beside it.
   const ships = planes?.setShips(x.ships || []) || [];
+  state.ships = ships;
   $('#ship-list').replaceChildren(
-    ...ships.map((s) =>
-      h('li', {},
-        h('b', {}, s.name), s.type ? h('span', { class: 'kind' }, ` ${s.type}`) : null,
-        h('p', {}, `“${s.quote}”`),
-        h('span', { class: 'src' }, `${since(s.ts)} · `, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
-      ),
-    ),
+    ...ships.map((s) => {
+      const info = shipInfo(s.name, s.type);
+      // A named ship may have its own article and photo. Otherwise the class stands in.
+      const named = /^(uss|usns|uscgc)\s/i.test(s.name) ? [s.name.replace(/[“”]/g, '"')] : [];
+      return h('li', { class: 'force is-ship' },
+        photo([...named, info?.wiki].filter(Boolean), 'ship'),
+        h('div', { class: 'ftext' },
+          h('p', { class: 'fname' }, h('b', {}, s.name), h('span', { class: 'kind' }, info ? info.cls : s.type || 'type not identified')),
+          info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
+          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
+          info ? h('p', { class: 'nums' }, numbers(info.troops, info.missiles, 'launch cells'), info.count ? ` ${info.count}` : '') : null,
+          h('p', { class: 'seen' }, `“${s.quote}”`),
+          h('span', { class: 'src' }, `Reported ${since(s.ts)} · `, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
+        ),
+      );
+    }),
   );
   if (!ships.length) $('#ship-list').replaceChildren(h('li', { class: 'none' }, x.off ? 'Ship reports are off.' : 'No ship position reported in the past 48 hours.'));
+  renderTotals();
+}
+
+// ---------- the forces panel: photos, capacity figures, totals ----------
+
+const numbers = (troops, missiles, unit) =>
+  h('span', { class: 'figs' },
+    troops ? h('b', {}, `${num(troops)} troops`) : null,
+    troops && missiles ? ' · ' : null,
+    missiles ? h('b', {}, `${num(missiles)} ${unit}`) : null,
+    !troops && !missiles ? h('span', { class: 'dim' }, 'No troops or missiles carried.') : null,
+  );
+
+// A photo of the type from Wikipedia, looked up once per page visit. A plain outline stands in until
+// one loads, and stays if none does.
+const OUTLINE = {
+  air: 'M2 30h8l6-9h30c10 0 22 3 34 8l-2 3H38l-10 11h-7l5-11H10z',
+  ship: 'M2 30h84l-6 10H10zM22 29V20h10v-6h8v6h20v9zM40 13V4h2v9z',
+};
+const photoCache = new Map();
+function photo(titles, kind) {
+  const fig = h('a', { class: 'photo', target: '_blank', rel: 'noopener noreferrer' },
+    h('svg', { ns: 'svg', viewBox: '0 0 88 44', 'aria-hidden': 'true' }, h('path', { ns: 'svg', d: OUTLINE[kind] })),
+  );
+  const show = (title, src, page) => {
+    const img = h('img', { src, alt: `Photo of a ${title}`, loading: 'lazy', referrerpolicy: 'no-referrer' });
+    img.addEventListener('load', () => fig.classList.add('has-img'));
+    fig.append(img);
+    fig.href = page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+    fig.title = `${title}. Photo of the type from Wikipedia, not of this particular one. Click for the article and the photo's credit.`;
+  };
+  (async () => {
+    for (const title of titles) {
+      // Most photos are listed in photos.js. Anything else, such as a named ship, is asked of Wikipedia once.
+      if (PHOTOS[title]) return show(title, PHOTOS[title]);
+      if (!photoCache.has(title)) {
+        photoCache.set(title, fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+      }
+      const j = await photoCache.get(title);
+      const src = j?.thumbnail?.source;
+      if (src && /^https:\/\/upload\.wikimedia\.org\//.test(src)) return show(j.title, src, j.content_urls?.desktop?.page);
+    }
+  })();
+  return fig;
+}
+
+// Military aircraft in view right now, grouped by type, with what that type is for.
+let milSig = '';
+function renderForces() {
+  const mil = (state.aircraft?.list || []).filter((a) => a.cls === 'mil');
+  const groups = new Map();
+  for (const a of mil) {
+    const key = a.type || '?';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(a.call);
+  }
+  const sig = JSON.stringify([...groups]);
+  if (sig === milSig) return;
+  milSig = sig;
+  state.milGroups = groups;
+  const rows = [...groups].sort((a, b) => Number(!!AIRCRAFT[b[0]]) - Number(!!AIRCRAFT[a[0]]) || b[1].length - a[1].length);
+  $('#mil-list').replaceChildren(
+    ...rows.map(([type, calls]) => {
+      const info = AIRCRAFT[type];
+      const n = calls.length;
+      return h('li', { class: 'force is-air' },
+        photo(info ? [info.wiki] : [], 'air'),
+        h('div', { class: 'ftext' },
+          h('p', { class: 'fname' }, h('b', {}, info ? info.name : type === '?' ? 'Type not broadcast' : `Type ${type}`), h('span', { class: 'kind' }, `${info ? `${info.role} · ` : ''}${n} in view`)),
+          info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'No description for this type yet, so nothing is counted for it.'),
+          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
+          info ? h('p', { class: 'nums' }, numbers(info.troops * n, info.missiles * n, 'missiles'), info.troops || info.missiles ? ` Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.` : '') : null,
+          h('span', { class: 'src' }, `Callsigns: ${calls.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}`),
+        ),
+      );
+    }),
+  );
+  if (!rows.length) $('#mil-list').replaceChildren(h('li', { class: 'none' }, state.aircraft?.ok ? 'No military aircraft visible between Florida and Jamaica right now.' : 'Waiting for aircraft data.'));
+  renderTotals();
+}
+
+// Capacity of what is in view or reported, if every seat and launch cell were filled.
+function renderTotals() {
+  let troops = 0;
+  let missiles = 0;
+  const basis = [];
+  const seenShips = new Set();
+  for (const s of state.ships || []) {
+    const info = shipInfo(s.name, s.type);
+    // One ship reported twice counts once. A ship with no name cannot be told apart from the others, so it is left out.
+    const key = s.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!info || /^(unnamed|unidentified|unknown)\b/i.test(s.name) || seenShips.has(key)) continue;
+    seenShips.add(key);
+    troops += info.troops;
+    missiles += info.missiles;
+    if (info.troops || info.missiles) basis.push(`${s.name}: ${[info.troops && `${num(info.troops)} troops`, info.missiles && `${num(info.missiles)} launch cells`].filter(Boolean).join(', ')}`);
+  }
+  for (const [type, calls] of state.milGroups || []) {
+    const info = AIRCRAFT[type];
+    if (!info) continue;
+    troops += info.troops * calls.length;
+    missiles += info.missiles * calls.length;
+    if (info.troops || info.missiles) basis.push(`${calls.length} × ${info.name}: ${[info.troops && `${num(info.troops * calls.length)} troops`, info.missiles && `${num(info.missiles * calls.length)} missiles`].filter(Boolean).join(', ')}`);
+  }
+  $('#force-total').replaceChildren(
+    h('div', {}, h('b', {}, troops ? `about ${num(troops)}` : '0'), h('span', {}, 'troop capacity')),
+    h('div', {}, h('b', {}, missiles ? `about ${num(missiles)}` : '0'), h('span', {}, 'missile capacity')),
+  );
+  $('#force-basis').textContent = basis.length
+    ? `Counted: ${basis.join('; ')}. These are published maximums for each type, as if every seat and launch cell were full. They are not a count of troops or missiles actually present.`
+    : 'Nothing in view or reported carries troops or missiles, by the published figures for each type. Unnamed ships and aircraft with transponders off are not counted.';
 }
 
 // ---------- prediction markets: one large chart, two small ----------
@@ -287,7 +410,7 @@ function draw({ lists = true } = {}) {
     $('#why').textContent = 'The page hit an error reading its data. Reload to try again.';
     return;
   }
-  for (const step of [() => renderStatus(r), () => renderIndicators(r), () => lists && renderTimeline(r), () => lists && renderMarkets()]) {
+  for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets()]) {
     try {
       step();
     } catch (e) {
