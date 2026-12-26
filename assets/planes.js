@@ -4,6 +4,7 @@
 import { $, h, getJson, distNm, bearing, compass, project, pointInRing, num, link } from './util.js';
 import { PLANE_RELAY } from './config.js';
 import { ROLES } from './aircraft.js';
+import { SITES, SITE_KINDS, SITE_SOURCE } from './sites.js';
 
 const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 }; // box drawn on the map
 const REGION = { s: 15, n: 30, w: -92, e: -68 }; // wider box for military aircraft
@@ -21,8 +22,8 @@ const PLACES = [
   { n: 'Camagüey', lat: 21.42, lon: -77.848, show: 1 },
   { n: 'Holguín', lat: 20.785, lon: -76.315, show: 1 },
   { n: 'Santiago de Cuba', lat: 19.97, lon: -75.835, show: 1 },
-  { n: 'Guantánamo Bay', lat: 19.906, lon: -75.207, show: 1, base: 'US naval base', below: 1 },
-  { n: 'Key West', lat: 24.556, lon: -81.76, show: 1, base: 'US naval air station' },
+  { n: 'Guantánamo Bay', lat: 19.906, lon: -75.207 },
+  { n: 'Key West', lat: 24.556, lon: -81.76 },
   { n: 'Miami', lat: 25.79, lon: -80.29, show: 1 },
   { n: 'Nassau', lat: 25.04, lon: -77.47, show: 1 },
   { n: 'Cancún', lat: 21.04, lon: -86.87, show: 1 },
@@ -168,6 +169,22 @@ export function initPlanes({ onStats }) {
       icon: L.divIcon({ className: `place${p.base ? ' place-base' : ''}${p.below ? ' place-below' : ''}`, html: `<i></i><span>${p.n}${p.base ? `<em>${p.base}</em>` : ''}</span>`, iconSize: [0, 0] }),
     }).addTo(map);
   }
+
+  // Fixed sites: bases, airfields, ports, listening stations, fuel and power. Names show for the
+  // US bases always and for the rest once the map is zoomed in, so the island view stays readable.
+  const siteLayer = L.layerGroup().addTo(map);
+  const siteMarkers = SITES.map((x) => {
+    if (x.area) L.circle([x.lat, x.lon], { radius: x.area * 1000, className: 'site-area', interactive: false }).addTo(siteLayer);
+    return L.marker([x.lat, x.lon], {
+      keyboard: false, zIndexOffset: 200,
+      icon: L.divIcon({ className: `site site-${x.kind}${x.label ? ' site-named' : ''}${x.left ? ' site-left' : ''}`, html: `<i></i><span>${escapeHtml(x.n)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }),
+    })
+      .bindTooltip(`<b>${escapeHtml(x.n)}</b> · ${escapeHtml(SITE_KINDS[x.kind])}<br>${escapeHtml(x.note)}<br><i>Position: ${escapeHtml(SITE_SOURCE[x.src])}.</i>`, { direction: 'top', offset: [0, -8] })
+      .addTo(siteLayer);
+  });
+  const zoomClass = () => map.getContainer().classList.toggle('zoomed', map.getZoom() >= 7.5);
+  map.on('zoomend', zoomClass);
+  zoomClass();
 
   const quakeLayer = L.layerGroup().addTo(map);
   const shipLayer = L.layerGroup().addTo(map);
@@ -441,6 +458,19 @@ export function initPlanes({ onStats }) {
   tick();
 
   return {
+    // Show or hide the fixed sites.
+    showSites(on) {
+      if (on) siteLayer.addTo(map);
+      else siteLayer.remove();
+    },
+    // Move the map to one site and open its description.
+    focusSite(i) {
+      const x = SITES[i];
+      if (!x) return;
+      siteLayer.addTo(map);
+      map.setView([x.lat, x.lon], Math.max(map.getZoom(), 8.5), { animate: true });
+      siteMarkers[i].openTooltip();
+    },
     // Ships are not tracked. Each is drawn where a report's own words put it, inside a circle that
     // shows how loose that is. Reports that name no place are listed but not drawn.
     setShips(list) {

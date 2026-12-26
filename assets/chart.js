@@ -15,7 +15,8 @@ function niceTicks(min, max, count = 3) {
   return ticks;
 }
 
-export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '', height = 150 } = {}) {
+// marks: [{ t, n }] draws a numbered marker at each time, for events listed beside the chart.
+export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '', height = 150, marks = [], span = 'days' } = {}) {
   const draw = () => {
     const W = Math.max(240, box.clientWidth);
     const H = height;
@@ -46,18 +47,31 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
       svg.append(S('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }));
       svg.append(S('text', { class: 'tick', x: m.l - 6, y: Y(t) + 3.5, 'text-anchor': 'end' }, fmt(t)));
     }
-    // one label per day, at Havana midnight
+    // x labels: one per day at Havana midnight, or every few hours when the span is a single day
     const seenDays = new Set();
     let lastX = -99;
+    const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
+    const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
     for (const [t] of points) {
-      const d = day.format(new Date(t));
+      const d = span === 'hours' ? hour.format(new Date(t)).slice(0, 2) : span === 'months' ? month.format(new Date(t)) : day.format(new Date(t));
       if (seenDays.has(d)) continue;
       seenDays.add(d);
       const x = X(t);
-      if (seenDays.size > 1 && x - lastX > 48 && x < W - m.r - 20) {
-        svg.append(S('text', { class: 'tick', x, y: H - 5, 'text-anchor': 'middle' }, d));
+      if (seenDays.size > 1 && x - lastX > (span === 'hours' ? 44 : 52) && x < W - m.r - 20) {
+        svg.append(S('text', { class: 'tick', x, y: H - 5, 'text-anchor': 'middle' }, span === 'hours' ? `${d}:00` : d));
         lastX = x;
       }
+    }
+    // Events close together in time keep their true line, and their numbers sit side by side.
+    let lastDot = -99;
+    for (const mk of marks) {
+      if (mk.t < x0 || mk.t > x1) continue;
+      const mx = X(mk.t);
+      const dx = Math.max(mx, lastDot + 16);
+      lastDot = dx;
+      svg.append(S('path', { class: 'mark', d: `M${mx.toFixed(1)} ${H - m.b}V${m.t + 20}L${dx.toFixed(1)} ${m.t + 13}` }));
+      svg.append(S('circle', { class: 'markdot', cx: dx, cy: m.t + 6, r: 7 }));
+      svg.append(S('text', { class: 'marknum', x: dx, y: m.t + 9.5, 'text-anchor': 'middle' }, String(mk.n)));
     }
     svg.append(S('path', { class: 'area', d: `${path}L${X(x1).toFixed(1)} ${Y(lo)}L${X(x0).toFixed(1)} ${Y(lo)}Z` }));
     svg.append(S('path', { class: 'line', d: path }));

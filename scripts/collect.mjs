@@ -318,57 +318,103 @@ const SIGNALS = {
   async markets() {
     const j = await getJson('https://gamma-api.polymarket.com/public-search?q=cuba&limit_per_type=30&events_status=active');
     const items = [];
-    for (const ev of j.events || []) {
-      for (const m of ev.markets || []) {
-        if (m.closed || m.active === false) continue;
-        const text = `${ev.title} ${m.question}`.replace(/mark cuban/gi, '');
-        if (!aboutCuba(text)) continue;
-        let prices, outcomes;
-        try {
-          prices = typeof m.outcomePrices === 'string' ? JSON.parse(m.outcomePrices) : m.outcomePrices;
-          outcomes = typeof m.outcomes === 'string' ? JSON.parse(m.outcomes) : m.outcomes;
-        } catch {
-          continue;
-        }
+    const ladders = [];
+    const yesPrice = (m) => {
+      try {
+        const prices = typeof m.outcomePrices === 'string' ? JSON.parse(m.outcomePrices) : m.outcomePrices;
+        const outcomes = typeof m.outcomes === 'string' ? JSON.parse(m.outcomes) : m.outcomes;
         const yes = outcomes?.findIndex((o) => /^yes$/i.test(o));
-        if (yes == null || yes < 0 || !prices?.[yes]) continue;
-        let tokens = [];
-        try {
-          tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds || [];
-        } catch {
-          /* no token: the market is listed without a trend line */
-        }
+        if (yes == null || yes < 0 || prices?.[yes] == null) return null;
+        const tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds || [];
+        return { prob: Math.round(Number(prices[yes]) * 1000) / 10, token: tokens[yes] || null };
+      } catch {
+        return null;
+      }
+    };
+    for (const ev of j.events || []) {
+      const open = (ev.markets || []).filter((m) => !m.closed && m.active !== false && aboutCuba(`${ev.title} ${m.question}`.replace(/mark cuban/gi, '')));
+      const steps = [];
+      for (const m of open) {
+        const y = yesPrice(m);
+        if (!y) continue;
+        // The rules as the market states them, cut to the sentence or two that say what counts as yes.
+        const rules = plain(m.description || '').split(/(?<=\.)\s+/).slice(0, 2).join(' ');
         items.push({
           question: m.question || ev.title,
-          prob: Math.round(Number(prices[yes]) * 1000) / 10,
+          prob: y.prob,
           volume: Math.round(Number(m.volume || m.volumeNum || 0)),
+          volume24: Math.round(Number(m.volume24hr || 0)),
           ends: m.endDate || ev.endDate || null,
           url: `https://polymarket.com/event/${ev.slug}`,
-          token: tokens[yes] || null,
+          rules: clip(rules, 330),
+          token: y.token,
+          condition: m.conditionId || null,
           change24: Number.isFinite(Number(m.oneDayPriceChange)) && m.oneDayPriceChange != null ? Math.round(Number(m.oneDayPriceChange) * 1000) / 10 : null,
         });
+        steps.push({ label: m.groupItemTitle || '', ends: m.endDate || null, prob: y.prob, volume24: Math.round(Number(m.volume24hr || 0)) });
+      }
+      // One question asked with several deadlines: the odds by date.
+      if (steps.length >= 2 && steps.every((x) => x.ends)) {
+        steps.sort((x, y) => Date.parse(x.ends) - Date.parse(y.ends));
+        ladders.push({ title: ev.title.replace(/\s*by\s*\.{3}\??$/i, ''), url: `https://polymarket.com/event/${ev.slug}`, volume24: steps.reduce((n, x) => n + x.volume24, 0), steps });
       }
     }
     if (!items.length) throw new Error('no open Cuba markets found');
     items.sort((a, b) => b.volume - a.volume);
     const top = items.slice(0, 6);
-    // Seven days of prices for each market, in 3-hour steps, for the trend line and the 24-hour change.
+    // Price history at four ranges, for the charts: a day in 10-minute steps, a week in 3-hour steps,
+    // a month in 6-hour steps, and everything in 12-hour steps.
+    const RANGES = { d: 'interval=1d&bucket_seconds=600', w: 'interval=1w&bucket_seconds=10800', m: 'interval=1m&bucket_seconds=21600', all: 'interval=max' };
     for (const it of top) {
       const token = it.token;
       delete it.token;
+      it.hist = {};
       if (!token) continue;
+      for (const [key, q] of Object.entries(RANGES)) {
+        try {
+          const h = await getJson(`https://data-api.polymarket.com/v2/prices-history?token_id=${token}&${q}`);
+          let pts = (h.data || []).map((d) => [d.timestamp * 1000, Math.round(Number(d.price) * 1000) / 10]).filter((d) => Number.isFinite(d[0]) && Number.isFinite(d[1]));
+          const stride = Math.ceil(pts.length / 240);
+          if (stride > 1) pts = pts.filter((_, i) => i % stride === 0 || i === pts.length - 1);
+          if (pts.length > 1) it.hist[key] = pts;
+        } catch {
+          /* that range is left out */
+        }
+      }
+      it.trend = it.hist.w || null;
+      const dayAgo = (it.hist.w || []).filter((d) => d[0] <= now - 864e5).pop();
+      if (dayAgo) it.change24 = Math.round((it.prob - dayAgo[1]) * 10) / 10;
+    }
+
+    // Largest bets. The feed has no size filter, so recent trades are read on every run and the big
+    // ones are remembered for a day.
+    const tradeFile = path.join(STATE, 'trades.json');
+    const seen = readJson(tradeFile, { since: now, trades: [] });
+    const byId = new Map(seen.trades.filter((t) => now - t.ts < 864e5).map((t) => [t.id, t]));
+    for (const it of top.slice(0, 3)) {
+      if (!it.condition) continue;
       try {
-        const h = await getJson(`https://data-api.polymarket.com/v2/prices-history?token_id=${token}&interval=1w&bucket_seconds=10800`);
-        const pts = (h.data || []).map((d) => [d.timestamp * 1000, Math.round(Number(d.price) * 1000) / 10]).filter((d) => Number.isFinite(d[0]) && Number.isFinite(d[1]));
-        if (pts.length < 2) continue;
-        it.trend = pts;
-        const dayAgo = pts.filter((d) => d[0] <= now - 864e5).pop();
-        if (dayAgo) it.change24 = Math.round((it.prob - dayAgo[1]) * 10) / 10;
+        const t = await getJson(`https://data-api.polymarket.com/v2/trades?condition_id=${it.condition}&limit=500`);
+        for (const x of t.data || []) {
+          const cash = Number(x.size) * Number(x.price);
+          if (!(cash >= 1000)) continue;
+          const id = `${x.transaction_hash}:${x.token_id}:${x.size}`;
+          byId.set(id, { id, ts: x.timestamp * 1000, cash: Math.round(cash), side: x.side === 'SELL' ? 'sold' : 'bought', outcome: x.outcome === 'No' ? 'No' : 'Yes', price: Math.round(Number(x.price) * 1000) / 10, question: it.question, url: it.url });
+        }
       } catch {
-        /* keep the market without a trend line */
+        /* keep what is already known */
       }
     }
-    return { items: top };
+    for (const it of top) delete it.condition;
+    const trades = [...byId.values()].sort((a, b) => b.cash - a.cash).slice(0, 60);
+    fs.writeFileSync(tradeFile, JSON.stringify({ since: Math.min(seen.since || now, now), trades }));
+    ladders.sort((a, b) => b.volume24 - a.volume24);
+    return {
+      items: top,
+      ladders: ladders.slice(0, 2),
+      bigTrades: trades.slice(0, 8).map(({ id, ...t }) => t),
+      tradesSince: new Date(Math.max(seen.since || now, now - 864e5)).toISOString(),
+    };
   },
 
   // The State Department's advisory for Cuba, from its feed of all advisories. Level 4 is "do not travel".

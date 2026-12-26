@@ -51,12 +51,20 @@
   </section>
 
   <section id="markets" class="panel glass" aria-labelledby="h-mkt">
-    <div class="shead"><h2 id="h-mkt">Prediction markets</h2><p>Chance of yes over the past 7 days, from people betting real money on Polymarket. Thin markets swing on rumor.</p></div>
+    <div class="shead">
+      <h2 id="h-mkt">Prediction markets</h2>
+      <p>Chance of yes, from people betting real money on Polymarket.</p>
+      <div id="range-tabs" class="tabs" role="tablist" aria-label="Time range"></div>
+    </div>
     <div class="mk">
       <div id="mk-big" class="mk-big"></div>
       <div id="mk-small" class="mk-small"></div>
     </div>
     <p id="mk-empty" class="empty" hidden>No open market on this found.</p>
+    <div class="mk-extra">
+      <div id="mk-ladders" class="ladders"></div>
+      <div id="mk-trades" class="trades"></div>
+    </div>
   </section>
 
   <div class="two">
@@ -87,6 +95,14 @@
         <li><span class="dot dot-civil"></span>Civil</li>
         <li><span class="dot dot-ship"></span>Ship, as reported</li>
       </ul>
+      <ul class="legend legend-sites" aria-label="Fixed sites on the map">
+        <li><span class="sk sk-us"></span>US base</li>
+        <li><span class="sk sk-air"></span>Cuban military airfield</li>
+        <li><span class="sk sk-naval"></span>Naval base or port</li>
+        <li><span class="sk sk-ears"></span>Listening or radar site</li>
+        <li><span class="sk sk-power"></span>Fuel and power</li>
+        <li><label class="check"><input id="show-sites" type="checkbox" checked> show sites</label></li>
+      </ul>
     </div>
     <div class="stage-side glass">
       <h3>US forces seen or reported nearby</h3>
@@ -94,7 +110,12 @@
       <p id="force-basis" class="fine"></p>
       <ul id="ship-list" class="arsenal"></ul>
       <ul id="mil-list" class="arsenal"></ul>
-      <p id="ship-note" class="fine">Descriptions and figures are published facts about each class or type, not what a given ship or aircraft carries today. Photos show the type, not the particular one. Ships are not tracked: each position comes from the words of a post or report. Military aircraft flying with transponders off do not appear.</p>
+      <p id="ship-note" class="fine">Descriptions and figures are published facts about each class or type, not what a given ship or aircraft carries today. A ship has a photo only when the report names it and the photo is of that ship; otherwise an outline of its class is shown. Aircraft photos show the type, not the particular aircraft. Ships are not tracked: each position comes from the words of a post or report. Military aircraft flying with transponders off do not appear.</p>
+      <details id="sites" class="sites">
+        <summary><h3>Strategic sites on the map</h3></summary>
+        <p class="fine">Bases, airfields, ports, listening stations and energy sites that public reporting names when it discusses Cuba's military and its weak points. A marked site is not a prediction that it would be struck. No reliable public source gives the positions of Cuba's air defence radars or missile batteries, so none are drawn. Click a site to find it on the map.</p>
+        <ul id="site-list" class="sitelist"></ul>
+      </details>
       <h3>All aircraft <label class="check"><input id="show-civil" type="checkbox"> include civil</label></h3>
       <div class="tablewrap">
         <table class="actable">

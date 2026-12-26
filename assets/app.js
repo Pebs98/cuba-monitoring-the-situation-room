@@ -5,7 +5,8 @@ import { lineChart, sparkline } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
 import { assess, LEVELS, TOPIC_NAME } from './watch.js';
-import { AIRCRAFT, shipInfo } from './arsenal.js';
+import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
+import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
 
 const STATE_WORD = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No data' };
@@ -16,7 +17,7 @@ const OUTLETS = [
   { handle: 'CNN', name: 'CNN', mark: 'CNN', cls: 'cnn' },
 ];
 const LANG = { es: 'Spanish', pt: 'Portuguese', fr: 'French', it: 'Italian', de: 'German', ru: 'Russian', zh: 'Chinese' };
-const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', ships: [], milGroups: new Map() };
+const state = { news: null, signals: null, status: null, history: null, aircraft: null, x: null, brief: null, view: 'corroborated', range: 'w', ships: [], milGroups: new Map() };
 const relay = (PLANE_RELAY || '').replace(/\/$/, '');
 let planes = null;
 
@@ -160,10 +161,8 @@ function renderX() {
   $('#ship-list').replaceChildren(
     ...ships.map((s) => {
       const info = shipInfo(s.name, s.type);
-      // A named ship may have its own article and photo. Otherwise the class stands in.
-      const named = /^(uss|usns|uscgc)\s/i.test(s.name) ? [s.name.replace(/[“”]/g, '"')] : [];
       return h('li', { class: 'force is-ship' },
-        photo([...named, info?.wiki].filter(Boolean), 'ship'),
+        shipPhoto(s, info),
         h('div', { class: 'ftext' },
           h('p', { class: 'fname' }, h('b', {}, s.name), h('span', { class: 'kind' }, info ? info.cls : s.type || 'type not identified')),
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
@@ -189,34 +188,71 @@ const numbers = (troops, missiles, unit) =>
     !troops && !missiles ? h('span', { class: 'dim' }, 'No troops or missiles carried.') : null,
   );
 
-// A photo of the type from Wikipedia, looked up once per page visit. A plain outline stands in until
-// one loads, and stays if none does.
+// Aircraft get a photo of their type from Wikipedia. A plain outline stands in until it loads, and
+// stays if none does.
 const OUTLINE = {
   air: 'M2 30h8l6-9h30c10 0 22 3 34 8l-2 3H38l-10 11h-7l5-11H10z',
-  ship: 'M2 30h84l-6 10H10zM22 29V20h10v-6h8v6h20v9zM40 13V4h2v9z',
+  ship: 'M3 30h82l-5 8H9zM26 30v-6h8v-5h5v-7h2v7h6v5h14v6zM12 30v-3h8v3z',
+  combatant: 'M3 30h82l-5 8H9zM26 30v-6h8v-5h5v-7h2v7h6v5h14v6zM12 30v-3h8v3z',
+  carrier: 'M2 25h84l-4 4h-8l-4 10H12L7 29H4zM56 25V15h10v10zM60 15V8h2v7z',
+  amphib: 'M4 24h72l8 6-5 9H10l-4-9zM40 24v-9h14v9zM46 15V8h2v7z',
+  sub: 'M4 32c2-5 8-6 16-6h46c8 0 14 2 18 6-4 4-10 6-18 6H20c-8 0-14-1-16-6zM38 26v-8h10v8zM42 18v-6h1.500v6z',
+  aux: 'M3 28h10v-4h40v4h30l-4 11H8zM58 28V16h14v12zM63 16V9h3v7zM24 24v-8h2v8z',
+  base: 'M3 22h20v6h34v-6h26l-3 17H8zM64 22V12h12v10zM69 12V6h2v6zM26 28v-4h28v4z',
 };
 const photoCache = new Map();
-function photo(titles, kind) {
-  const fig = h('a', { class: 'photo', target: '_blank', rel: 'noopener noreferrer' },
-    h('svg', { ns: 'svg', viewBox: '0 0 88 44', 'aria-hidden': 'true' }, h('path', { ns: 'svg', d: OUTLINE[kind] })),
+const summary = (title) => {
+  if (!photoCache.has(title)) {
+    photoCache.set(title, fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  }
+  return photoCache.get(title);
+};
+const wikiImage = (src) => src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src);
+
+function figure(shape) {
+  return h('a', { class: 'photo', target: '_blank', rel: 'noopener noreferrer' },
+    h('svg', { ns: 'svg', viewBox: '0 0 88 44', 'aria-hidden': 'true' }, h('path', { ns: 'svg', d: OUTLINE[shape] || OUTLINE.ship })),
   );
-  const show = (title, src, page) => {
-    const img = h('img', { src, alt: `Photo of a ${title}`, loading: 'lazy', referrerpolicy: 'no-referrer' });
-    img.addEventListener('load', () => fig.classList.add('has-img'));
-    fig.append(img);
-    fig.href = page || `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
-    fig.title = `${title}. Photo of the type from Wikipedia, not of this particular one. Click for the article and the photo's credit.`;
-  };
+}
+function showPhoto(fig, src, alt, page, title) {
+  const img = h('img', { src, alt, loading: 'lazy', referrerpolicy: 'no-referrer' });
+  img.addEventListener('load', () => fig.classList.add('has-img'));
+  fig.append(img);
+  fig.href = page;
+  fig.title = title;
+}
+const wikiPage = (title) => `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replace(/ /g, '_'))}`;
+
+function photo(titles, kind) {
+  const fig = figure(kind);
   (async () => {
     for (const title of titles) {
-      // Most photos are listed in photos.js. Anything else, such as a named ship, is asked of Wikipedia once.
-      if (PHOTOS[title]) return show(title, PHOTOS[title]);
-      if (!photoCache.has(title)) {
-        photoCache.set(title, fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, '_'))}`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
-      }
-      const j = await photoCache.get(title);
-      const src = j?.thumbnail?.source;
-      if (src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src)) return show(j.title, src, j.content_urls?.desktop?.page);
+      // Most photos are listed in photos.js. Anything else is asked of Wikipedia once.
+      if (PHOTOS[title]) return showPhoto(fig, PHOTOS[title], `Photo of a ${title}`, wikiPage(title), `${title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`);
+      const j = await summary(title);
+      if (wikiImage(j?.thumbnail?.source)) return showPhoto(fig, j.thumbnail.source, `Photo of a ${j.title}`, j.content_urls?.desktop?.page || wikiPage(title), `${j.title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`);
+    }
+  })();
+  return fig;
+}
+
+// A ship gets a photograph only when the report names it and Wikipedia has an article about that very
+// ship, in service now. Anything else gets an outline of its class: a photo of some other ship of the
+// class, or of an earlier ship with the same name, would mislead.
+function shipPhoto(s, info) {
+  const fig = figure(info?.shape || 'ship');
+  fig.title = info ? `Outline of the class: ${info.cls}. No photo of this particular ship.` : 'Outline only: the report does not say what kind of ship this is.';
+  (async () => {
+    for (const title of shipArticles(s.name, s.quote || '')) {
+      const j = await summary(title);
+      if (!j || j.type !== 'standard') continue; // a list of ships that share the name is not one ship
+      const text = `${j.description || ''} ${j.extract || ''}`;
+      const first = (j.extract || '').split(/(?<=\.)\s/)[0];
+      const isShip = /\b(ship|carrier|destroyer|cruiser|submarine|cutter|vessel|base|dock)\b/i.test(text) && /\b(United States|U\.S\.|US) (Navy|Coast Guard)|Military Sealift Command\b/i.test(text);
+      if (!isShip || /\b(was|were)\b/.test(first)) continue; // "was a ...": an earlier ship of the same name
+      const src = PHOTOS[title] || j.thumbnail?.source;
+      if (!wikiImage(src)) continue;
+      return showPhoto(fig, src, `Photo of ${j.title}`, j.content_urls?.desktop?.page || wikiPage(title), `${j.title}. Photo from this ship's own Wikipedia article. Click for the article and the photo's credit.`);
     }
   })();
   return fig;
@@ -291,34 +327,95 @@ function renderTotals() {
 
 // ---------- prediction markets: one large chart, two small ----------
 
-function marketChart(m, big) {
-  const pct = (v) => `${num(v, v < 10 ? 1 : 0)}%`;
+const RANGES = [['d', '24 hours', 'hours'], ['w', '7 days', 'days'], ['m', '30 days', 'days'], ['all', 'All', 'months']];
+const shortDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', year: 'numeric' });
+const dayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
+const pct = (v) => `${num(v, v < 10 ? 1 : 0)}%`;
+
+function daysLeft(ends) {
+  const d = Math.ceil((Date.parse(ends) - Date.now()) / 864e5);
+  return d <= 0 ? 'closes today' : d === 1 ? 'closes tomorrow' : `${d} days left`;
+}
+
+function marketChart(m, big, marks) {
   const c = m.change24;
+  const [key, , span] = RANGES.find((r) => r[0] === state.range);
+  const series = m.hist?.[key] || (key === 'w' ? m.trend : null);
   const box = h('div', { class: 'chart' });
+  // Markets close at midnight US Eastern time, so the last full day is the day before the stated end.
+  const lastDay = m.ends ? shortDate.format(new Date(Date.parse(m.ends) - 6 * 3600e3)) : '';
   const node = h('article', { class: `market${big ? ' is-big' : ''}` },
     h('header', {},
       h('h3', {}, link(m.url, m.question)),
-      h('p', { class: 'now' }, h('b', {}, pct(m.prob)), h('span', { class: c > 0 ? 'up' : c < 0 ? 'down' : '' }, c == null ? 'no 24 h figure' : c === 0 ? 'flat in 24 h' : `${c > 0 ? '▲' : '▼'} ${num(Math.abs(c), 1)} pts in 24 h`)),
+      h('p', { class: 'now' }, h('b', {}, pct(m.prob)), h('span', {}, c == null ? 'no 24 h figure' : c === 0 ? 'flat in 24 h' : `${c > 0 ? '▲' : '▼'} ${num(Math.abs(c), 1)} pts in 24 h`)),
     ),
     box,
-    h('p', { class: 'cap' }, `$${num(m.volume)} traded`),
+    h('p', { class: 'cap' },
+      m.ends ? h('b', {}, `${daysLeft(m.ends)}. `) : null,
+      m.ends ? `Closes ${lastDay}. ` : '',
+      `$${num(m.volume24 || 0)} traded in the past day, $${num(m.volume)} in all.`,
+    ),
+    big && m.rules ? h('p', { class: 'cap rules' }, h('b', {}, 'What counts as yes: '), m.rules) : null,
   );
-  if (m.trend?.length > 1) queueMicrotask(() => lineChart(box, m.trend, { fmt: pct, zero: false, height: big ? 230 : 130, label: `${m.question} Chance of yes over 7 days` }));
-  else box.replaceWith(h('p', { class: 'cap' }, 'No 7-day history for this market.'));
+  if (series?.length > 1) queueMicrotask(() => lineChart(box, series, { fmt: pct, zero: false, height: big ? 240 : 130, span, marks: big ? marks : [], label: `${m.question} Chance of yes` }));
+  else box.replaceWith(h('p', { class: 'cap' }, 'No price history for this range.'));
   return node;
 }
 
 let marketsSig = '';
-function renderMarkets() {
-  const all = state.signals?.markets?.items || [];
+function renderMarkets(r) {
+  const mk = state.signals?.markets || {};
+  const all = mk.items || [];
   const relevant = all.filter((m) => /\b(strike|invade|invasion|military|attack|war)\b/i.test(m.question));
   const pickd = [...relevant, ...all.filter((m) => !relevant.includes(m))].slice(0, 3);
-  const sig = JSON.stringify(pickd.map((m) => [m.question, m.prob, m.change24, m.trend?.length]));
+
+  // Up to five timeline events inside the chart's range, the most widely carried first, numbered by time.
+  const lead = pickd[0];
+  const series = lead?.hist?.[state.range] || (state.range === 'w' ? lead?.trend : null) || [];
+  // Marks are drawn on the day and week views only: on longer views they would all sit on the last few pixels.
+  const from = ['d', 'w'].includes(state.range) ? series[0]?.[0] || Infinity : Infinity;
+  const marks = (r?.stories || [])
+    .filter((st) => (st.confirmed || st.outlets.length >= 2) && st.first >= from)
+    .sort((x, y) => y.outlets.length - x.outlets.length)
+    .slice(0, 5)
+    .sort((x, y) => x.first - y.first)
+    .map((st, i) => ({ t: st.first, n: i + 1, title: st.lead.title, url: st.lead.url }));
+
+  const sig = JSON.stringify([state.range, pickd.map((m) => [m.question, m.prob, m.change24, m.hist?.[state.range]?.length]), marks.map((x) => [x.t, x.title]), mk.ladders, mk.bigTrades]);
   if (sig === marketsSig) return;
   marketsSig = sig;
   $('#mk-empty').hidden = pickd.length > 0;
-  $('#mk-big').replaceChildren(...pickd.slice(0, 1).map((m) => marketChart(m, true)));
-  $('#mk-small').replaceChildren(...pickd.slice(1, 3).map((m) => marketChart(m, false)));
+  $('#mk-big').replaceChildren(
+    ...pickd.slice(0, 1).map((m) => marketChart(m, true, marks)),
+    ...(marks.length
+      ? [h('div', { class: 'marks' },
+          h('p', { class: 'cap' }, 'Numbered marks on the chart: when each event was first reported.'),
+          h('ol', {}, marks.map((x) => h('li', {}, h('time', {}, `${dayMonth.format(new Date(x.t))}, ${hhmm.format(new Date(x.t))}`), link(x.url, x.title)))),
+        )]
+      : []),
+  );
+  $('#mk-small').replaceChildren(...pickd.slice(1, 3).map((m) => marketChart(m, false, [])));
+
+  // The same question asked with several deadlines: when bettors expect it, not only whether.
+  $('#mk-ladders').replaceChildren(
+    ...(mk.ladders?.length ? [h('h3', { class: 'xh' }, 'Odds by deadline')] : []),
+    ...(mk.ladders || []).map((l) =>
+      h('article', { class: 'ladder' },
+        h('h4', {}, link(l.url, l.title)),
+        h('ul', {}, l.steps.map((st) => h('li', {}, h('span', { class: 'by' }, `by ${shortDate.format(new Date(Date.parse(st.ends) - 6 * 3600e3))}`), h('span', { class: 'bar' }, h('i', { style: `width:${Math.max(1, st.prob)}%` })), h('b', {}, pct(st.prob))))),
+      ),
+    ),
+  );
+
+  const trades = mk.bigTrades || [];
+  const sinceAt = mk.tradesSince ? Date.parse(mk.tradesSince) : null;
+  $('#mk-trades').replaceChildren(
+    h('h3', { class: 'xh' }, 'Largest bets'),
+    trades.length
+      ? h('ul', {}, trades.slice(0, 6).map((t) => h('li', {}, h('b', {}, `$${num(t.cash)}`), h('span', {}, h('em', { class: t.outcome === 'Yes' ? 'yes' : 'no' }, `${t.side} ${t.outcome}`), ` at ${num(t.price, 1)}¢ · `, link(t.url, t.question)), h('span', { class: 'when' }, since(t.ts)))))
+      : h('p', { class: 'cap' }, 'No single trade of $1,000 or more seen yet.'),
+    h('p', { class: 'cap' }, `${sinceAt ? `Largest single trades seen since ${dayMonth.format(new Date(sinceAt))}, ${hhmm.format(new Date(sinceAt))} Havana time, ` : 'Largest single trades '}on the three markets charted above. A share pays $1 if its side wins, so buying No at 80¢ is a bet that it will not happen. A large bet shows conviction, not knowledge.`),
+  );
 }
 
 // ---------- indicators ----------
@@ -384,13 +481,28 @@ function renderTimeline(r) {
     .filter((s) => state.view === 'all' || s.confirmed || s.outlets.length >= 2)
     .sort((a, b) => b.first - a.first)
     .slice(0, 70);
+  const moves = (r.moves || []).map((m) => ({ move: m, first: m.ts }));
+  const rows = [...shown, ...moves].sort((a, b) => b.first - a.first);
   const nodes = [];
   let day = '';
-  for (const s of shown) {
+  for (const s of rows) {
     const d = dayName.format(new Date(s.first));
     if (d !== day) {
       day = d;
       nodes.push(h('h3', { class: 'day' }, d));
+    }
+    if (s.move) {
+      const m = s.move;
+      nodes.push(
+        h('article', { class: 'ev is-move' },
+          h('time', { datetime: new Date(m.ts).toISOString(), title: havanaTime(m.ts) }, hhmm.format(new Date(m.ts))),
+          h('div', {},
+            link(m.url, `Odds ${m.delta > 0 ? 'rose' : 'fell'} from ${pct(m.from)} to ${pct(m.to)} within an hour: ${m.question}`, 'headline'),
+            h('p', { class: 'meta' }, h('span', { class: 'mark' }, 'Market move'), ' · Polymarket · a move in the betting, not a report of an event'),
+          ),
+        ),
+      );
+      continue;
     }
     const weight = s.confirmed ? 'confirmed' : s.outlets.length >= 2 ? 'two' : 'single';
     const who = s.official
@@ -434,7 +546,7 @@ function draw({ lists = true } = {}) {
     $('#why-list').replaceChildren(h('li', {}, h('span', {}, 'The page hit an error reading its data. Reload to try again.')));
     return;
   }
-  for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets()]) {
+  for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets(r)]) {
     try {
       step();
     } catch (e) {
@@ -484,6 +596,33 @@ async function loadRelay(path, key, timeout) {
 function tickClock() {
   $('#clock-havana').textContent = hhmm.format(new Date());
 }
+
+$('#site-list').replaceChildren(
+  ...Object.entries(SITE_KINDS).map(([kind, label]) =>
+    h('li', {},
+      h('h4', {}, h('span', { class: `sk sk-${kind}` }), label),
+      h('ul', {}, SITES.map((x, n) => [x, n]).filter(([x]) => x.kind === kind).map(([x, n]) =>
+        h('li', {}, h('button', { type: 'button', onclick: () => { $('#show-sites').checked = true; planes?.focusSite(n); } }, x.n), h('span', {}, ` ${x.note}${x.src === 'est' ? ' Position approximate.' : ''}`)),
+      )),
+    ),
+  ),
+);
+$('#show-sites').addEventListener('change', (e) => planes?.showSites(e.target.checked));
+
+$('#range-tabs').replaceChildren(
+  ...RANGES.map(([id, label]) =>
+    h('button', {
+      type: 'button',
+      role: 'tab',
+      'aria-selected': String(id === state.range),
+      onclick: (e) => {
+        state.range = id;
+        for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-selected', String(b === e.currentTarget));
+        draw();
+      },
+    }, label),
+  ),
+);
 
 $('#view-tabs').replaceChildren(
   ...VIEWS.map(([id, label]) =>

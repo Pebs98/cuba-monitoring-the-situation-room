@@ -216,7 +216,39 @@ function inside({ list, internet, now }) {
   return out;
 }
 
-function market({ markets }) {
+// Sharp moves: the largest change within any one hour, per market, over the past day.
+// Returns [{ ts, from, to, delta, held, question, url }], newest first. Moves under 4 points are ignored,
+// and so are spikes that reverse. held is false while a move is too new to know whether it lasts.
+export function marketMoves(markets, now) {
+  const out = [];
+  for (const m of (markets?.items || []).slice(0, 3)) {
+    const raw = (m.hist?.d || []).filter((p) => now - p[0] < 24 * H);
+    // Each price is replaced by the middle value of itself and its two neighbours on each side
+    // (about 50 minutes), which removes one-off spikes from single odd trades.
+    const pts = raw.map((p, i) => [p[0], median(raw.slice(Math.max(0, i - 2), i + 3).map((q) => q[1]))]);
+    let lastEnd = 0;
+    for (let i = 0; i < pts.length; i++) {
+      // the point about an hour before this one
+      let j = i;
+      while (j > 0 && pts[i][0] - pts[j - 1][0] <= H + 60000) j--;
+      const delta = pts[i][1] - pts[j][1];
+      if (Math.abs(delta) < 4 || pts[j][0] < lastEnd) continue;
+      // keep extending while the move is still growing, then record it once
+      let k = i;
+      while (k + 1 < pts.length && pts[k + 1][0] - pts[j][0] <= H + 60000 && Math.abs(pts[k + 1][1] - pts[j][1]) >= Math.abs(pts[k][1] - pts[j][1])) k++;
+      lastEnd = pts[k][0];
+      i = k;
+      // A spike that is gone 40 minutes later is one odd trade, not a change of mind. It is left out.
+      const later = pts.find((p) => p[0] >= pts[k][0] + 40 * 60000);
+      const full = pts[k][1] - pts[j][1];
+      if (later && (later[1] - pts[j][1]) / full < 0.5) continue;
+      out.push({ ts: pts[k][0], from: pts[j][1], to: pts[k][1], delta: Math.round(full * 10) / 10, held: !!later, question: m.question, url: m.url });
+    }
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+
+function market({ markets, now }) {
   const all = markets?.items || [];
   const m = all.find((x) => /\b(strike|invade|invasion|military (clash|action)|attack)\b/i.test(x.question)) || null;
   const out = { id: 'market', name: 'Market odds', evidence: [], notes: [], market: m, others: all.filter((x) => x !== m).slice(0, 4) };
@@ -226,9 +258,12 @@ function market({ markets }) {
     return out;
   }
   const c = m.change24;
-  out.state = m.prob >= 50 || (c != null && c >= 20) ? 'alarm' : m.prob >= 15 || (c != null && Math.abs(c) >= 5) ? 'changed' : 'normal';
+  const recent = marketMoves(markets, now).filter((x) => now - x.ts < 6 * H);
+  const jump = recent.reduce((best, x) => (!best || x.delta > best.delta ? x : best), null);
+  out.state = m.prob >= 50 || (c != null && c >= 20) || (jump && jump.delta >= 15) ? 'alarm' : m.prob >= 15 || (c != null && Math.abs(c) >= 5) || recent.some((x) => Math.abs(x.delta) >= 5) ? 'changed' : 'normal';
   out.line = `${m.question} ${m.prob}%${c ? `, ${c > 0 ? 'up' : 'down'} ${Math.abs(c)} points in 24 hours` : ''}.`;
   out.notes.push(`People betting real money on Polymarket, $${Math.round(m.volume).toLocaleString('en-US')} traded. Thin markets swing on rumor, and a bet is not knowledge.`);
+  for (const x of recent.slice(0, 2)) out.notes.push(`Within an hour, odds on "${x.question}" went from ${x.from}% to ${x.to}%.`);
   return out;
 }
 
@@ -253,5 +288,5 @@ export function assess(inputs) {
       : changed.length
         ? `${plural(changed.length, 'indicator')} changed from normal: ${changed.map((i) => i.name).join(', ')}. None at alarm level.`
         : 'All six indicators read normal.';
-  return { level, why, indicators, underway: under.slice(0, 3).map(evidence), stories: list };
+  return { level, why, indicators, underway: under.slice(0, 3).map(evidence), stories: list, moves: marketMoves(ctx.markets, now) };
 }

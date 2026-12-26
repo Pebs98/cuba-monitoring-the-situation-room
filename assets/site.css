@@ -171,6 +171,41 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .two { display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 8fr); gap: 18px; align-items: start; }
 @media (max-width: 980px) { .two { grid-template-columns: minmax(0, 1fr); } }
 .tabs { display: flex; margin: 4px 0; }
+#range-tabs button { padding: 4px 12px; font-size: 12.5px; }
+
+/* Markets: event marks on the big chart, odds by deadline, largest bets */
+.chart .mark { stroke: var(--changed); stroke-width: 1; stroke-dasharray: 2 3; stroke-opacity: .8; fill: none; }
+.chart .markdot { fill: var(--changed); }
+.chart .marknum { fill: #000; font: 700 10px var(--mono); }
+.market .cap b { color: var(--soft); font-weight: 600; }
+.market .rules { margin-top: 6px; }
+.marks { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+.marks ol { counter-reset: mk; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.marks li { counter-increment: mk; display: grid; grid-template-columns: 18px 92px minmax(0, 1fr); gap: 8px; align-items: baseline; font-size: 13.5px; line-height: 1.35; }
+.marks li::before { content: counter(mk); width: 16px; height: 16px; border-radius: 50%; background: var(--changed); color: #000; font: 700 10px/16px var(--mono); text-align: center; }
+.marks time { font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
+.marks a { text-decoration: none; overflow-wrap: anywhere; }
+.marks a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mk-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 32px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
+@media (max-width: 900px) { .mk-extra { grid-template-columns: minmax(0, 1fr); } }
+.mk-extra:has(#mk-ladders:empty):has(#mk-trades:empty) { display: none; }
+.xh { font: 500 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.ladder + .ladder { margin-top: 14px; }
+.ladder h4 { font-size: 14.5px; font-weight: 600; margin-bottom: 4px; }
+.ladder h4 a { text-decoration: none; }
+.ladder h4 a:hover { text-decoration: underline; }
+.ladder li { display: grid; grid-template-columns: 116px minmax(0, 1fr) 46px; gap: 10px; align-items: center; padding: 3px 0; font-size: 13px; color: var(--soft); }
+.ladder .bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.ladder .bar i { display: block; height: 100%; border-radius: 4px; background: var(--text); }
+.ladder b { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+.trades li { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.35; color: var(--soft); }
+.trades li:first-child { border-top: 0; }
+.trades li b { color: var(--text); font-variant-numeric: tabular-nums; }
+.trades em { font-style: normal; font-weight: 600; color: var(--text); }
+.trades a { text-decoration: none; }
+.trades a:hover { text-decoration: underline; }
+.trades .when { font: 12px var(--mono); color: var(--faint); white-space: nowrap; }
+.trades > .cap { margin-top: 8px; }
 .tabs button { font: 500 13px var(--body); color: var(--soft); background: none; border: 1px solid var(--edge); border-right-width: 0; padding: 6px 14px; cursor: pointer; }
 .tabs button:first-child { border-radius: 999px 0 0 999px; }
 .tabs button:last-child { border-right-width: 1px; border-radius: 0 999px 999px 0; }
@@ -184,6 +219,9 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .ev .headline:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ev .meta { display: block; margin-top: 4px; color: var(--faint); font-size: 12.5px; }
 .ev .mark { color: var(--text); font-weight: 500; }
+.ev.is-move .headline { font-weight: 500; font-size: 15px; }
+.ev.is-move .mark { color: var(--changed); }
+.ev.is-move time { color: var(--changed); }
 .ev.is-two .headline { font-weight: 500; }
 .ev.is-two .mark { color: var(--soft); }
 .ev.is-single .headline { font-weight: 400; font-size: 15px; color: var(--soft); }
@@ -297,7 +335,7 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .leaflet-bar a:hover { background: var(--text); color: #000; }
 .leaflet-control-attribution { background: rgba(0, 0, 0, .6) !important; color: var(--faint) !important; font-size: 10px; }
 .leaflet-control-attribution a { color: var(--faint); }
-.leaflet-tooltip { background: #111; color: var(--text); border: 1px solid #666; border-radius: 8px; box-shadow: none; font: 12px var(--body); max-width: 280px; white-space: normal; }
+.leaflet-tooltip { background: #111; color: var(--text); border: 1px solid #666; border-radius: 8px; box-shadow: none; font: 12px var(--body); width: max-content; max-width: 280px; white-space: normal; line-height: 1.4; }
 .leaflet-tooltip-top::before { border-top-color: #666; }
 .graticule { stroke: #1b1b1b; stroke-width: 1; fill: none; }
 .ring-nm { stroke: #4a4a4a; stroke-width: 1; fill: none; stroke-dasharray: 2 5; }
@@ -323,6 +361,33 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .trail { stroke: #fff; stroke-opacity: .7; fill: none; }
 .trail-mil { stroke: var(--alarm); stroke-opacity: .6; }
 .quake { display: none; }
+/* Fixed sites. Shapes tell the kinds apart; the colour stays quiet so aircraft and ships stand out. */
+.site i, .sk { display: block; width: 9px; height: 9px; margin: 2.5px; box-sizing: border-box; border: 1.5px solid #d6d6d6; background: #000; }
+.sk { display: inline-block; flex: none; margin: 0; }
+.site-air i, .sk-air { width: 0; height: 0; margin: 2px 1.5px; border: 0; border-left: 5.5px solid transparent; border-right: 5.5px solid transparent; border-bottom: 10px solid #d6d6d6; background: none; }
+.sk-air { margin: 0; }
+.site-naval i, .sk-naval { border-radius: 0; }
+.site-ears i, .sk-ears { border-radius: 50%; box-shadow: 0 0 0 2.5px #000, 0 0 0 3.5px #d6d6d6; }
+.sk-ears { margin: 0 4px; }
+.site-power i, .sk-power { transform: rotate(45deg); background: #d6d6d6; }
+.site-us i, .sk-us { border-color: var(--ship); background: var(--ship); border-radius: 50%; box-shadow: 0 0 0 2px #000, 0 0 0 3.5px var(--ship); }
+.sk-us { margin: 0 4px; }
+.site span { display: none; position: absolute; left: 17px; top: -2px; white-space: nowrap; font: 500 11px/1.4 var(--body); color: #d6d6d6; text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 3px #000; pointer-events: none; }
+.site-us span { color: var(--ship); font-weight: 600; }
+.site-named span, .zoomed .site span { display: block; }
+.site-left span { left: auto; right: 17px; }
+.site-area { stroke: var(--ship); stroke-opacity: .7; stroke-width: 1; fill: var(--ship); fill-opacity: .1; }
+.legend-sites { padding-top: 6px; border-top: 1px solid var(--rule); }
+.sites summary { cursor: pointer; list-style: none; }
+.sites summary::-webkit-details-marker { display: none; }
+.sites summary h3::after { content: 'show'; font: 400 12.5px var(--body); color: var(--soft); text-decoration: underline; text-underline-offset: 3px; }
+.sites[open] summary h3::after { content: 'hide'; }
+.sites .fine { margin: 6px 0 4px; }
+.sitelist > li { padding: 8px 0 2px; }
+.sitelist h4 { display: flex; align-items: center; gap: 9px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+.sitelist ul li { padding: 4px 0; font-size: 13px; line-height: 1.45; color: var(--soft); }
+.sitelist button { font: 600 13.5px var(--body); color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.sitelist button:hover { text-decoration-color: var(--text); }
 .ship i { display: block; width: 12px; height: 12px; margin: 1px; background: var(--ship); border: 1.5px solid #000; transform: rotate(45deg); border-radius: 2px; }
 .ship span { position: absolute; left: 18px; top: -2px; white-space: nowrap; font: 600 11.5px/1.4 var(--body); color: var(--ship); background: rgba(0, 0, 0, .8); padding: 0 6px; border-radius: 4px; }
 .ship-zone { stroke: var(--ship); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 3 4; fill: var(--ship); fill-opacity: .07; }

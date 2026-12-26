@@ -53,18 +53,52 @@ export const AIRCRAFT = {
 
 // Ships are matched by words in the report, most specific first.
 const SHIPS = [
-  { test: /hershel|woody williams|expeditionary sea base|\besb\b|lewis b\.? puller|mobile (sea )?base|puerto m[oó]vil/i, cls: 'Expeditionary sea base (Lewis B. Puller class)', wiki: 'Lewis B. Puller-class expeditionary mobile base', troops: 250, missiles: 0, count: 'Room for about 250 embarked troops, beside its civilian crew.', role: 'Floating staging base', can: 'A very large ship with a flight deck and space for helicopters, small boats and a few hundred troops. It serves as a base at sea for special operations, mine clearing and helicopter raids.', arms: 'Lightly armed with machine guns. It launches other forces and does not fire missiles itself.' },
-  { test: /aircraft carrier|portaaviones|\bcvn\b|uss (gerald r\.? ford|nimitz|dwight d\.? eisenhower|harry s\.? truman|abraham lincoln|theodore roosevelt|george washington|john c\.? stennis|carl vinson|ronald reagan|george h\.? ?w\.? bush)/i, cls: 'Aircraft carrier', wiki: 'Gerald R. Ford-class aircraft carrier', troops: 0, missiles: 0, count: 'About 5,000 sailors and aircrew, no landing force. Its strike missiles are carried by its aircraft.', role: 'Floating air base', can: 'Carries an air wing of roughly 60 to 75 aircraft: fighters, radar aircraft, electronic attack jets and helicopters. Travels with destroyers and a supply ship.', arms: 'Its aircraft are the weapon. The ship itself has only short-range defensive missiles and guns.' },
-  { test: /amphibious assault|\blh[ad]\b|uss (wasp|america|iwo jima|kearsarge|bataan|tripoli|boxer|essex|makin island)|asalto anfibio/i, cls: 'Amphibious assault ship', wiki: 'Wasp-class amphibious assault ship', troops: 1700, missiles: 0, count: 'About 1,700 Marines, beside a crew of about 1,100.', role: 'Marine landing ship', can: 'Looks like a small carrier. Carries well over a thousand Marines with helicopters, Osprey tiltrotors and F-35B jets, and landing craft in most of the class.', arms: 'Short-range defensive missiles and guns. Its Marines and aircraft are the striking force.' },
-  { test: /transport dock|\blpd\b|san antonio|dock landing|\blsd\b/i, cls: 'Amphibious transport ship', wiki: 'San Antonio-class amphibious transport dock', troops: 700, missiles: 0, count: 'About 700 Marines.', role: 'Marine landing ship', can: 'Carries several hundred Marines, their vehicles, landing craft and a few helicopters to put ashore.', arms: 'Short-range defensive missiles and guns.' },
-  { test: /destroyer|destructor|\bddg\b|arleigh burke/i, cls: 'Guided-missile destroyer (Arleigh Burke class)', wiki: 'Arleigh Burke-class destroyer', troops: 0, missiles: 96, count: '90 or 96 launch cells, depending on the version, shared between cruise missiles and air defence missiles. Crew about 320.', role: 'Surface combatant', can: 'The main US warship. Its Aegis radar tracks aircraft and missiles over a wide area and it can shoot them down, strike land targets and hunt submarines.', arms: 'About 90 launch cells holding Tomahawk land-attack cruise missiles and air defence missiles, plus a 5-inch gun and torpedoes. Newer ones carry two helicopters.' },
-  { test: /cruiser|crucero|\bcg\b|ticonderoga/i, cls: 'Guided-missile cruiser (Ticonderoga class)', wiki: 'Ticonderoga-class cruiser', troops: 0, missiles: 122, count: '122 launch cells. Crew about 330.', role: 'Surface combatant', can: 'Air defence command ship for a naval group.', arms: '122 launch cells for Tomahawk cruise missiles and air defence missiles, two 5-inch guns.' },
-  { test: /littoral|\blcs\b/i, cls: 'Littoral combat ship', wiki: 'Littoral combat ship', troops: 0, missiles: 8, count: 'Up to 8 anti-ship missiles on ships fitted with them.', role: 'Small surface combatant', can: 'Fast, shallow-draught ship for coastal patrol, with a helicopter and drones.', arms: 'A 57 mm gun and short-range missiles. Some carry anti-ship missiles.' },
-  { test: /submarine|submarino|\bssg?n\b/i, cls: 'Submarine', wiki: 'Virginia-class submarine', troops: 0, missiles: 12, count: '12 cruise missile tubes on most attack submarines, 40 on the newest, up to 154 on a guided-missile submarine.', role: 'Submarine', can: 'Gathers intelligence unseen and can strike ships or land targets.', arms: 'Torpedoes and Tomahawk cruise missiles. The four guided-missile submarines carry up to 154 Tomahawks each.' },
-  { test: /hospital ship|buque hospital|usns (comfort|mercy)/i, cls: 'Hospital ship', wiki: 'USNS Comfort (T-AH-20)', troops: 0, missiles: 0, count: 'Medical staff of about 1,200 when fully manned.', role: 'Medical', can: 'A floating hospital with about 1,000 beds.', arms: 'None.' },
-  { test: /cutter|coast guard|guardacostas|guardia costera/i, cls: 'Coast Guard cutter', wiki: 'Legend-class cutter', troops: 0, missiles: 0, count: 'Crew of roughly 110 to 150.', role: 'Patrol', can: 'Patrols, stops and boards vessels, and does rescue. The largest carry a helicopter.', arms: 'A deck gun and machine guns.' },
-  { test: /supply|oiler|replenishment|\busns\b|carga|log[ií]stic/i, cls: 'Support ship', wiki: 'Henry J. Kaiser-class replenishment oiler', troops: 0, missiles: 0, count: 'Civilian crew of about 100.', role: 'Logistics', can: 'Carries fuel, ammunition or cargo for other ships.', arms: 'None, or machine guns.' },
+  { test: /hershel|woody williams|expeditionary sea base|\besb\b|lewis b\.? puller|mobile (sea )?base|puerto m[oó]vil/i, shape: 'base', cls: 'Expeditionary sea base (Lewis B. Puller class)', wiki: 'Lewis B. Puller-class expeditionary mobile base', troops: 250, missiles: 0, count: 'Room for about 250 embarked troops, beside its civilian crew.', role: 'Floating staging base', can: 'A very large ship with a flight deck and space for helicopters, small boats and a few hundred troops. It serves as a base at sea for special operations, mine clearing and helicopter raids.', arms: 'Lightly armed with machine guns. It launches other forces and does not fire missiles itself.' },
+  { test: /aircraft carrier|portaaviones|\bcvn\b|uss (gerald r\.? ford|nimitz|dwight d\.? eisenhower|harry s\.? truman|abraham lincoln|theodore roosevelt|george washington|john c\.? stennis|carl vinson|ronald reagan|george h\.? ?w\.? bush)/i, shape: 'carrier', cls: 'Aircraft carrier', wiki: 'Gerald R. Ford-class aircraft carrier', troops: 0, missiles: 0, count: 'About 5,000 sailors and aircrew, no landing force. Its strike missiles are carried by its aircraft.', role: 'Floating air base', can: 'Carries an air wing of roughly 60 to 75 aircraft: fighters, radar aircraft, electronic attack jets and helicopters. Travels with destroyers and a supply ship.', arms: 'Its aircraft are the weapon. The ship itself has only short-range defensive missiles and guns.' },
+  { test: /amphibious assault|\blh[ad]\b|uss (wasp|america|iwo jima|kearsarge|bataan|tripoli|boxer|essex|makin island)|asalto anfibio/i, shape: 'amphib', cls: 'Amphibious assault ship', wiki: 'Wasp-class amphibious assault ship', troops: 1700, missiles: 0, count: 'About 1,700 Marines, beside a crew of about 1,100.', role: 'Marine landing ship', can: 'Looks like a small carrier. Carries well over a thousand Marines with helicopters, Osprey tiltrotors and F-35B jets, and landing craft in most of the class.', arms: 'Short-range defensive missiles and guns. Its Marines and aircraft are the striking force.' },
+  { test: /transport dock|\blpd\b|san antonio|dock landing|\blsd\b/i, shape: 'amphib', cls: 'Amphibious transport ship', wiki: 'San Antonio-class amphibious transport dock', troops: 700, missiles: 0, count: 'About 700 Marines.', role: 'Marine landing ship', can: 'Carries several hundred Marines, their vehicles, landing craft and a few helicopters to put ashore.', arms: 'Short-range defensive missiles and guns.' },
+  { test: /destroyer|destructor|\bddg\b|arleigh burke/i, shape: 'combatant', cls: 'Guided-missile destroyer (Arleigh Burke class)', wiki: 'Arleigh Burke-class destroyer', troops: 0, missiles: 96, count: '90 or 96 launch cells, depending on the version, shared between cruise missiles and air defence missiles. Crew about 320.', role: 'Surface combatant', can: 'The main US warship. Its Aegis radar tracks aircraft and missiles over a wide area and it can shoot them down, strike land targets and hunt submarines.', arms: 'About 90 launch cells holding Tomahawk land-attack cruise missiles and air defence missiles, plus a 5-inch gun and torpedoes. Newer ones carry two helicopters.' },
+  { test: /cruiser|crucero|\bcg\b|ticonderoga/i, shape: 'combatant', cls: 'Guided-missile cruiser (Ticonderoga class)', wiki: 'Ticonderoga-class cruiser', troops: 0, missiles: 122, count: '122 launch cells. Crew about 330.', role: 'Surface combatant', can: 'Air defence command ship for a naval group.', arms: '122 launch cells for Tomahawk cruise missiles and air defence missiles, two 5-inch guns.' },
+  { test: /littoral|\blcs\b/i, shape: 'combatant', cls: 'Littoral combat ship', wiki: 'Littoral combat ship', troops: 0, missiles: 8, count: 'Up to 8 anti-ship missiles on ships fitted with them.', role: 'Small surface combatant', can: 'Fast, shallow-draught ship for coastal patrol, with a helicopter and drones.', arms: 'A 57 mm gun and short-range missiles. Some carry anti-ship missiles.' },
+  { test: /submarine|submarino|\bssg?n\b/i, shape: 'sub', cls: 'Submarine', wiki: 'Virginia-class submarine', troops: 0, missiles: 12, count: '12 cruise missile tubes on most attack submarines, 40 on the newest, up to 154 on a guided-missile submarine.', role: 'Submarine', can: 'Gathers intelligence unseen and can strike ships or land targets.', arms: 'Torpedoes and Tomahawk cruise missiles. The four guided-missile submarines carry up to 154 Tomahawks each.' },
+  { test: /hospital ship|buque hospital|usns (comfort|mercy)/i, shape: 'aux', cls: 'Hospital ship', wiki: 'USNS Comfort (T-AH-20)', troops: 0, missiles: 0, count: 'Medical staff of about 1,200 when fully manned.', role: 'Medical', can: 'A floating hospital with about 1,000 beds.', arms: 'None.' },
+  { test: /cutter|coast guard|guardacostas|guardia costera/i, shape: 'combatant', cls: 'Coast Guard cutter', wiki: 'Legend-class cutter', troops: 0, missiles: 0, count: 'Crew of roughly 110 to 150.', role: 'Patrol', can: 'Patrols, stops and boards vessels, and does rescue. The largest carry a helicopter.', arms: 'A deck gun and machine guns.' },
+  { test: /supply|oiler|replenishment|\busns\b|carga|log[ií]stic/i, shape: 'aux', cls: 'Support ship', wiki: 'Henry J. Kaiser-class replenishment oiler', troops: 0, missiles: 0, count: 'Civilian crew of about 100.', role: 'Logistics', can: 'Carries fuel, ammunition or cargo for other ships.', arms: 'None, or machine guns.' },
 ];
+
+// A named ship's own Wikipedia article, by a word or two of its name. Used only for its photo, and
+// only after the page checks that the article really is about a ship in service (see shipPhoto in app.js),
+// so a wrong or missing title here shows the outline instead of a wrong picture.
+const NAMED = [
+  [/hershel|woody williams/i, 'USS Hershel "Woody" Williams'],
+  [/lewis b\.? puller/i, 'USS Lewis B. Puller (ESB-3)'],
+  [/usns comfort|\bcomfort\b.*hospital|hospital.*\bcomfort\b/i, 'USNS Comfort (T-AH-20)'],
+  [/usns mercy/i, 'USNS Mercy (T-AH-19)'],
+  [/gerald r\.? ford/i, 'USS Gerald R. Ford'],
+  [/harry s\.? truman/i, 'USS Harry S. Truman'],
+  [/dwight d\.? eisenhower/i, 'USS Dwight D. Eisenhower'],
+  [/george h\.? ?w\.? bush/i, 'USS George H.W. Bush'],
+  [/abraham lincoln/i, 'USS Abraham Lincoln (CVN-72)'],
+  [/theodore roosevelt/i, 'USS Theodore Roosevelt (CVN-71)'],
+  [/george washington/i, 'USS George Washington (CVN-73)'],
+  [/iwo jima/i, 'USS Iwo Jima (LHD-7)'],
+  [/kearsarge/i, 'USS Kearsarge (LHD-3)'],
+  [/bataan/i, 'USS Bataan (LHD-5)'],
+  [/uss wasp/i, 'USS Wasp (LHD-1)'],
+  [/uss america/i, 'USS America (LHA-6)'],
+  [/uss tripoli/i, 'USS Tripoli (LHA-7)'],
+];
+
+// The article to ask for a named ship's photo: a listed one, or the name with its hull number when the
+// report gives one, or the bare name. Returns [] for a ship with no name.
+export function shipArticles(name, quote = '') {
+  if (!/^(uss|usns|uscgc)\s/i.test(name)) return [];
+  const clean = name.replace(/[“”]/g, '"').trim();
+  const listed = NAMED.find(([re]) => re.test(clean));
+  if (listed) return [listed[1]];
+  const hull = quote.match(/\(((?:T-)?[A-Z]{2,4}-\d{1,4})\)/);
+  return [...(hull ? [`${clean} (${hull[1]})`] : []), clean];
+}
 
 // Matched on the ship's name and stated type only. The wording of a report is too loose to classify from.
 export function shipInfo(name, type) {
