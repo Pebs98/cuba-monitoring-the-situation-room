@@ -430,13 +430,13 @@ export const REGION = { s: 15, n: 30, w: -92, e: -68 };
 const POINTS = [[22.6, -82.6], [21.5, -78.6], [20.3, -74.9]];
 const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
 
-async function collectPlanes(prevStatus) {
-  const t0 = Date.now();
-  const prev = prevStatus.find((s) => s.id === 'planes');
+// Reads the three circles that cover Cuba plus the military list. Throws if no provider answers.
+export async function fetchAircraft() {
   const providers = [
     { host: 'opendata.adsb.fi', point: (la, lo) => `https://opendata.adsb.fi/api/v2/lat/${la}/lon/${lo}/dist/250`, mil: 'https://opendata.adsb.fi/api/v2/mil' },
     { host: 'api.adsb.lol', point: (la, lo) => `https://api.adsb.lol/v2/point/${la}/${lo}/250`, mil: 'https://api.adsb.lol/v2/mil' },
   ];
+  let lastErr;
   for (const p of providers) {
     try {
       const seen = new Map();
@@ -450,20 +450,31 @@ async function collectPlanes(prevStatus) {
       const ac = [...seen.values()].map((a) => ({
         hex: a.hex, flight: (a.flight || '').trim(), r: a.r || '', t: a.t || '', desc: a.desc || '',
         lat: a.lat, lon: a.lon, alt_baro: a.alt_baro ?? null, gs: a.gs ?? null, track: a.track ?? null,
-        squawk: a.squawk || '', dbFlags: a.dbFlags || 0,
+        squawk: a.squawk || '', dbFlags: a.dbFlags || 0, seen_pos: a.seen_pos ?? 0,
       }));
-      return {
-        planes: { generatedAt: new Date().toISOString(), provider: p.host, ac },
-        status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: true, count: ac.length, ms: Date.now() - t0, error: '', lastOk: new Date(now).toISOString() }],
-      };
+      return { provider: p.host, ac };
     } catch (e) {
-      var lastErr = why(e);
+      lastErr = e;
     }
   }
-  return {
-    planes: readJson(path.join(STATE, 'planes.json'), { generatedAt: null, provider: null, ac: [] }),
-    status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: false, count: 0, ms: Date.now() - t0, error: lastErr, lastOk: prev?.lastOk || null }],
-  };
+  throw lastErr;
+}
+
+async function collectPlanes(prevStatus) {
+  const t0 = Date.now();
+  const prev = prevStatus.find((s) => s.id === 'planes');
+  try {
+    const { provider, ac } = await fetchAircraft();
+    return {
+      planes: { generatedAt: new Date().toISOString(), provider, ac },
+      status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: true, count: ac.length, ms: Date.now() - t0, error: '', lastOk: new Date(now).toISOString() }],
+    };
+  } catch (e) {
+    return {
+      planes: readJson(path.join(STATE, 'planes.json'), { generatedAt: null, provider: null, ac: [] }),
+      status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: false, count: 0, ms: Date.now() - t0, error: why(e), lastOk: prev?.lastOk || null }],
+    };
+  }
 }
 
 // ---------- main ----------

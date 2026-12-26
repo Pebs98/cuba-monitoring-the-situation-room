@@ -1,75 +1,21 @@
-// Relay for Cloudflare Workers (the free plan is enough). Two jobs:
+// Relay for Cloudflare Workers (the free plan is enough). It holds two things the page cannot get
+// by itself, inside one small Durable Object (a single always-consistent instance):
 //
-//   GET /cuba  Live aircraft. adsb.fi does not let web pages call it directly, so this fetches the
-//              three circles that cover Cuba plus the military list, merges them, and serves the
-//              result with the header browsers need. Kept for 15 seconds.
-//
-//   GET /x     Posts from X, found by Grok (xAI API). Only runs when a page asks, so no credits are
-//              spent while nobody is looking. The answer is kept for X_TTL_MIN minutes and refreshed
-//              at most X_DAILY_MAX times a day. Needs the XAI_API_KEY secret and the X_CACHE store.
+//   GET  /cuba    Latest aircraft positions, and a note that someone is watching.
+//   GET  /wanted  Whether a page asked for aircraft in the last 10 minutes.
+//   POST /ingest  New aircraft positions, from the GitHub workflow (needs the INGEST_TOKEN secret).
+//                 Aircraft networks refuse requests from Cloudflare, so GitHub fetches and pushes them,
+//                 and only while /wanted says someone is watching.
+//   GET  /x       Posts from X, found by Grok (xAI API). Runs only when a page asks, so no credits are
+//                 spent while nobody is looking. Each answer is kept for X_TTL_MIN minutes (default 60)
+//                 and there are at most X_DAILY_MAX refreshes a day (default 12). Needs XAI_API_KEY.
 
-const POINTS = [[22.6, -82.6], [21.5, -78.6], [20.3, -74.9]];
-const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 };
-const REGION = { s: 15, n: 30, w: -92, e: -68 };
-const BASE = 'https://opendata.adsb.fi/api/v2';
-const KEEP_MS = 15000;
 const X_HANDLES = ['DiazCanelB', 'BrunoRguezP', 'CubaMINREX', 'CarlosFdeCossio', 'SecRubio', 'WHAAsstSecty', 'USEmbCuba', 'Southcom', '14ymedio', 'MarioJPenton'];
 const X_MODELS = ['grok-4-1-fast', 'grok-4-fast', 'grok-4'];
+const WANTED_MS = 10 * 60000;
 
-const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const headers = (maxAge) => ({ 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': `public, max-age=${maxAge}` });
-const json = (body, maxAge = 15, status = 200) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: headers(maxAge) });
-
-// ---------- aircraft ----------
-
-let memo = { at: 0, body: '' }; // kept in memory between requests, as a second line behind Cloudflare's cache
-let pending = null;
-
-// The aircraft networks turn away requests that do not say who is asking.
-async function getJson(url) {
-  const res = await fetch(url, { headers: { 'User-Agent': 'cuba-situation-room-relay/1.0', Accept: 'application/json' } });
-  const text = await res.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`${new URL(url).hostname} answered ${res.status} with ${text.slice(0, 60).replace(/\s+/g, ' ')}`);
-  }
-}
-
-async function collect() {
-  const seen = new Map();
-  for (const [lat, lon] of POINTS) {
-    const j = await getJson(`${BASE}/lat/${lat}/lon/${lon}/dist/250`);
-    for (const a of j.ac || j.aircraft || []) if (a.lat != null && inBox(a, WATCH)) seen.set(a.hex, a);
-    await sleep(1100); // adsb.fi asks for at most one request a second
-  }
-  const mil = await getJson(`${BASE}/mil`);
-  for (const a of mil.ac || mil.aircraft || []) if (a.lat != null && inBox(a, REGION)) seen.set(a.hex, { ...a, dbFlags: (a.dbFlags || 0) | 1 });
-  return JSON.stringify({ now: Date.now(), ac: [...seen.values()] });
-}
-
-async function aircraft(url, ctx) {
-  const cache = caches.default;
-  const key = new Request(`${url.origin}/cuba`);
-  const hit = await cache.match(key);
-  if (hit) return hit;
-  if (Date.now() - memo.at < KEEP_MS) return json(memo.body);
-  try {
-    pending ||= collect().finally(() => { pending = null; });
-    memo = { at: Date.now(), body: await pending };
-  } catch (e) {
-    if (memo.body) return json(memo.body); // serve the last good answer
-    return json({ error: String(e.message || e) }, 0, 502);
-  }
-  const res = json(memo.body);
-  ctx.waitUntil(cache.put(key, res.clone()));
-  return res;
-}
-
-// ---------- X posts through Grok ----------
-
-let pendingX = null;
+const json = (body, maxAge = 0, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
 
 async function askGrok(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
@@ -118,42 +64,68 @@ async function askGrok(env, lastModel) {
   throw new Error(err);
 }
 
-async function xPosts(env) {
-  const ttl = (Number(env.X_TTL_MIN) || 60) * 60000;
-  const dailyMax = Number(env.X_DAILY_MAX) || 12;
-  const empty = { at: 0, accounts: [], chatter: [] };
-  if (!env.X_CACHE) return { ...empty, off: 'The relay has no store for X posts yet' };
-  const cached = (await env.X_CACHE.get('x', 'json')) || empty;
-  const now = Date.now();
-  if (now - cached.at < ttl) return cached;
-  if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
-  const day = new Date(now).toISOString().slice(0, 10);
-  const count = cached.day === day ? cached.count || 0 : 0;
-  if (count >= dailyMax) return { ...cached, capped: true };
+export class Hub {
+  constructor(state, env) {
+    this.storage = state.storage;
+    this.env = env;
+    this.planes = { now: 0, ac: [] };
+    this.wantedAt = 0;
+    this.pendingX = null;
+  }
 
-  pendingX ||= (async () => {
-    // Mark the refresh as taken before calling Grok, so parallel visitors do not each pay for one.
-    const taken = { ...cached, at: now, day, count: count + 1, error: '' };
-    await env.X_CACHE.put('x', JSON.stringify(taken));
-    try {
-      const fresh = { ...(await askGrok(env, cached.model)), at: now, fetched: now, day, count: count + 1, error: '' };
-      await env.X_CACHE.put('x', JSON.stringify(fresh));
-      return fresh;
-    } catch (e) {
-      // Keep the old posts, note the problem, and allow another try in 15 minutes.
-      const failed = { ...taken, at: now - ttl + 15 * 60000, error: String(e.message || e).slice(0, 160) };
-      await env.X_CACHE.put('x', JSON.stringify(failed));
-      return failed;
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/cuba') {
+      this.wantedAt = Date.now();
+      return json({ ...this.planes, ageMs: this.planes.now ? Date.now() - this.planes.now : null }, 5);
     }
-  })().finally(() => { pendingX = null; });
-  return pendingX;
+    if (url.pathname === '/wanted') return json({ wanted: Date.now() - this.wantedAt < WANTED_MS });
+    if (url.pathname === '/ingest' && request.method === 'POST') {
+      const token = this.env.INGEST_TOKEN;
+      if (!token) return json({ error: 'The relay has no INGEST_TOKEN secret' }, 0, 503);
+      if (request.headers.get('Authorization') !== `Bearer ${token}`) return json({ error: 'Wrong token' }, 0, 401);
+      const body = await request.json().catch(() => null);
+      if (!body || !Array.isArray(body.ac)) return json({ error: 'Expected {"ac": [...]}' }, 0, 400);
+      this.planes = { now: Date.now(), ac: body.ac.slice(0, 800) };
+      return json({ ok: true, count: this.planes.ac.length });
+    }
+    if (url.pathname === '/x') return json(await this.xPosts(), 60);
+    return new Response('Use /cuba, /wanted or /x', { status: 404 });
+  }
+
+  async xPosts() {
+    const env = this.env;
+    const ttl = (Number(env.X_TTL_MIN) || 60) * 60000;
+    const dailyMax = Number(env.X_DAILY_MAX) || 12;
+    const cached = (await this.storage.get('x')) || { at: 0, accounts: [], chatter: [] };
+    const now = Date.now();
+    if (now - cached.at < ttl) return cached;
+    if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = cached.day === day ? cached.count || 0 : 0;
+    if (count >= dailyMax) return { ...cached, capped: true };
+
+    this.pendingX ||= (async () => {
+      // Mark the refresh as taken before calling Grok, so parallel visitors do not each pay for one.
+      const taken = { ...cached, at: now, day, count: count + 1, error: '' };
+      await this.storage.put('x', taken);
+      try {
+        const fresh = { ...(await askGrok(env, cached.model)), at: now, fetched: now, day, count: count + 1, error: '' };
+        await this.storage.put('x', fresh);
+        return fresh;
+      } catch (e) {
+        // Keep the old posts, note the problem, and allow another try in 15 minutes.
+        const failed = { ...taken, at: now - ttl + 15 * 60000, error: String(e.message || e).slice(0, 160) };
+        await this.storage.put('x', failed);
+        return failed;
+      }
+    })().finally(() => { this.pendingX = null; });
+    return this.pendingX;
+  }
 }
 
 export default {
-  async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    if (url.pathname === '/cuba') return aircraft(url, ctx);
-    if (url.pathname === '/x') return json(await xPosts(env), 60);
-    return new Response('Use /cuba or /x', { status: 404 });
+  fetch(request, env) {
+    return env.HUB.get(env.HUB.idFromName('main')).fetch(request);
   },
 };

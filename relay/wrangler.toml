@@ -2,7 +2,10 @@ name = "cuba-planes"
 main = "worker.js"
 compatibility_date = "2026-06-01"
 
-# Store for the hourly X answer. The id names the store; it is not a secret.
-[[kv_namespaces]]
-binding = "X_CACHE"
-id = "1f093715d8b7495bad35cec157192d3a"
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]

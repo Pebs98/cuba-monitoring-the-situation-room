@@ -13,7 +13,7 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 
 ## How it works
 
-- `index.html`, `assets/`, `vendor/` are the page. It shows the collector's last aircraft snapshot. Free aircraft networks do not let web pages call them directly, so truly live positions (every 20 seconds) need the small relay in `relay/`.
+- `index.html`, `assets/`, `vendor/` are the page. It shows the collector's last aircraft snapshot, and live positions once the relay's feed is running.
 - `scripts/collect.mjs` reads every source in `scripts/sources.mjs` and writes `data/*.json`. It needs Node 20 or newer and has no dependencies.
 - `.github/workflows/collect.yml` runs the collector every 5 minutes (GitHub often runs schedules late) and publishes the result to GitHub Pages.
 
@@ -25,7 +25,7 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 
 ## Live aircraft and X posts: the relay
 
-`relay/worker.js` is a small Cloudflare Worker (free plan). It serves live aircraft every 20 seconds and, when a Grok key is connected, posts from X. Grok credits are only spent when someone has the page open: the relay keeps each answer for an hour and refreshes at most 12 times a day. See `relay/README.md`. The page finds the relay through `PLANE_RELAY` in `assets/config.js`.
+`relay/worker.js` is a small Cloudflare Worker (free plan). While someone has the page open, `.github/workflows/live.yml` pushes aircraft positions to it every 20 seconds and the page reads them from there. With a Grok key connected it also serves posts from X: credits are only spent when someone has the page open, each answer is kept for an hour, and there are at most 12 refreshes a day. See `relay/README.md`. The page finds the relay through `PLANE_RELAY` in `assets/config.js`.
 
 ## Run it locally
 

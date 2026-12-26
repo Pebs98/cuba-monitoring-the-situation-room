@@ -62,10 +62,20 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
+      # Start the live aircraft feed without waiting for its own schedule, if someone is watching.
+      - name: Start the live feed if someone is watching
+        continue-on-error: true
+        run: node scripts/live.mjs --check && gh workflow run live.yml --ref main || true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
       # GitHub switches off schedules in repositories with no activity for 60 days. This resets that clock.
       - name: Keep the schedule alive
         if: github.event_name == 'schedule'
         continue-on-error: true
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/live.yml/enable"
         env:
           GH_TOKEN: ${{ github.token }}

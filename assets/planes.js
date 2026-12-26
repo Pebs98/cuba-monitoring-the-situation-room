@@ -78,8 +78,10 @@ const relay = {
   interval: 20,
   async fetch() {
     const j = await getJson(`${PLANE_RELAY.replace(/\/$/, '')}/cuba`);
-    const now = Date.now();
-    return (j.ac || []).filter((a) => a.lat != null).map((a) => fromReadsb(a, now - (a.seen_pos || 0) * 1000));
+    // The feed only runs while someone is watching, so right after opening the page it is still starting.
+    if (j.ageMs == null || j.ageMs > 150000) throw new Error('starting');
+    const at = Date.now() - j.ageMs;
+    return (j.ac || []).filter((a) => a.lat != null).map((a) => fromReadsb(a, at - (a.seen_pos || 0) * 1000));
   },
 };
 
@@ -270,7 +272,9 @@ export function initPlanes({ onStats }) {
       ? `Live from ${LIVE.name}, refreshed every ${LIVE.interval} s`
       : hasSnap
         ? LIVE
-          ? `Snapshot ${snapMin} min old. Live relay not answering (${live.error || 'connecting'}).`
+          ? live.error === 'starting' || !live.error
+            ? `Snapshot ${snapMin} min old. The live feed is starting: it begins within 5 to 15 minutes of opening the page and runs while the page stays open.`
+            : `Snapshot ${snapMin} min old. Live relay not answering (${live.error}).`
           : `Snapshot ${snapMin} min old. Positions update every 5 to 20 minutes.`
         : snap.fetched
           ? 'No aircraft snapshot yet. It appears after the first collector run.'
@@ -356,6 +360,13 @@ export function initPlanes({ onStats }) {
         live.fails = 0;
         live.next = now + LIVE.interval * 1000 - 2000;
       } catch (e) {
+        if (e.message === 'starting') {
+          live.error = 'starting';
+          live.next = now + 18000;
+          merge();
+          timer = setTimeout(tick, 20000);
+          return;
+        }
         live.fails++;
         live.error = e.name === 'TimeoutError' ? `${LIVE.name} timed out` : /429/.test(e.message) ? `${LIVE.name} daily allowance for your network is used up` : `${LIVE.name}: ${e.message === 'Failed to fetch' ? 'blocked or offline' : e.message}`;
         live.next = now + Math.min(600, LIVE.interval * 2 ** live.fails) * 1000; // back off, up to 10 minutes
