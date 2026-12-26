@@ -38,32 +38,56 @@ function allItems() {
 const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
 const dayName = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', weekday: 'long', day: 'numeric', month: 'long' });
 
+// The top of the page: where things stand on a four-step scale, and the concrete reasons.
+const SHORT = { posture: 'Military', airspace: 'Airspace', official: 'Officials', diplomacy: 'Diplomacy', inside: 'Inside Cuba', market: 'Markets' };
+const REASON_ORDER = ['posture', 'airspace', 'market', 'diplomacy', 'official', 'inside'];
+
+function reasonFor(i) {
+  if (i.id === 'market' && i.market) {
+    const c = i.market.change24;
+    return { text: `Bettors put a US strike at ${num(i.market.prob, i.market.prob < 10 ? 1 : 0)}%${c ? `, ${c > 0 ? 'up' : 'down'} ${num(Math.abs(c), 1)} points in a day` : ''}`, url: i.market.url };
+  }
+  const e = i.evidence?.[0];
+  if (e) return { text: e.title, url: e.url, when: e.ts };
+  return { text: i.line, url: null };
+}
+
 function renderStatus(r) {
-  const level = LEVELS.find((l) => l.id === r.level);
+  const n = LEVELS.findIndex((l) => l.id === r.level);
   $('#status').dataset.level = r.level;
-  $('#level').textContent = level.name;
-  $('#why').textContent = r.why;
+  $('#level').textContent = LEVELS[n].name;
+  $('#meter').replaceChildren(...LEVELS.map((l, k) => h('li', { class: k <= n ? 'on' : '', 'aria-current': k === n ? 'step' : null }, h('span', {}, l.name))));
+
+  const active = r.indicators
+    .filter((i) => i.state === 'alarm' || i.state === 'changed')
+    .sort((a, b) => Number(b.state === 'alarm') - Number(a.state === 'alarm') || REASON_ORDER.indexOf(a.id) - REASON_ORDER.indexOf(b.id));
+  const under = r.underway?.[0];
+  const rows = [
+    ...(under ? [h('li', { class: 'is-alarm' }, h('span', { class: 'cat' }, 'Reported'), link(under.url, under.title), h('span', { class: 'when' }, since(under.ts)))] : []),
+    ...active.slice(0, under ? 2 : 3).map((i) => {
+      const x = reasonFor(i);
+      return h('li', { class: `is-${i.state}` }, h('span', { class: 'cat' }, SHORT[i.id]), x.url ? link(x.url, x.text) : h('span', {}, x.text), x.when ? h('span', { class: 'when' }, since(x.when)) : null);
+    }),
+  ];
+  $('#why-list').replaceChildren(...(rows.length ? rows : [h('li', {}, h('span', {}, 'None of the six indicators has moved from normal.'))]));
+
   const newsAt = state.news?.generatedAt;
-  const air = state.aircraft;
+  const more = active.length - (under ? 2 : 3);
   $('#asof').replaceChildren(
-    `Status worked out by fixed rules at ${hhmm.format(new Date())} Havana time, from headlines collected ${newsAt ? since(newsAt) : 'never'} and ${!air?.ok ? 'no aircraft data' : air.stale ? `an aircraft snapshot ${air.snapMin} min old` : 'live aircraft positions'}. `,
-    h('a', { href: 'method.html#rules' }, 'The rules'),
+    more > 0 ? h('a', { href: '#indicators' }, `${more} more indicator${more === 1 ? '' : 's'} changed`) : h('a', { href: '#indicators' }, 'All six indicators'),
+    ` · news checked ${newsAt ? since(newsAt) : 'never'} · `,
+    h('a', { href: 'method.html#rules' }, 'how the level is set'),
   );
   const mins = newsAt ? (Date.now() - Date.parse(newsAt)) / 60000 : Infinity;
   const stale = $('#stale');
   stale.hidden = mins < 45;
   stale.textContent = !newsAt
-    ? 'No headlines have been collected yet, so the status rests on aircraft, connectivity and market data alone.'
-    : `The headlines were last collected ${since(newsAt)}. Anything newer is missing, so the timeline and status may be out of date.`;
+    ? 'No headlines have been collected yet, so the level rests on aircraft, connectivity and market data alone.'
+    : `The headlines were last collected ${since(newsAt)}. Anything newer is missing, so the timeline and level may be out of date.`;
 }
 
-function renderBrief() {
-  const b = state.brief;
-  $('#ai').hidden = !b?.summary;
-  if (!b?.summary) return;
-  $('#brief-summary').textContent = b.summary;
-  $('#brief-note').textContent = `AI summary, ${since(b.written || b.at)}.`;
-}
+// The relay's brief call also translates headlines. Its summary is no longer shown.
+function renderBrief() {}
 
 // ---------- posts from X ----------
 
@@ -406,8 +430,8 @@ function draw({ lists = true } = {}) {
     r = assess({ items: allItems(), signals: state.signals, travel: state.signals?.travel, aircraft: state.aircraft, history: state.history?.samples, now: Date.now() });
   } catch (e) {
     console.error(e);
-    $('#level').textContent = 'unavailable';
-    $('#why').textContent = 'The page hit an error reading its data. Reload to try again.';
+    $('#level').textContent = 'Unavailable';
+    $('#why-list').replaceChildren(h('li', {}, h('span', {}, 'The page hit an error reading its data. Reload to try again.')));
     return;
   }
   for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets()]) {

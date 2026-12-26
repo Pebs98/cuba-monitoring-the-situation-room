@@ -32,10 +32,17 @@
 <p id="stale" class="stale glass" hidden></p>
 
 <main>
-  <section class="statusbar glass" id="status" data-level="" aria-label="Status">
-    <p class="line"><span class="label">Status</span> <b id="level">Reading…</b> <span id="why"></span> <a href="#indicators">See the six indicators</a></p>
-    <p class="ai" id="ai" hidden><span id="brief-summary"></span> <span class="by" id="brief-note"></span></p>
-    <p id="asof" class="asof"></p>
+  <section class="statusbar glass" id="status" data-level="" aria-label="Attack watch level">
+    <div class="lvl">
+      <p class="label">Attack watch level</p>
+      <p class="name"><b id="level">Reading…</b></p>
+      <ol class="meter" id="meter"></ol>
+    </div>
+    <div class="whybox">
+      <p class="label">Why</p>
+      <ul id="why-list" class="reasons"></ul>
+      <p id="asof" class="asof"></p>
+    </div>
   </section>
 
   <section id="x" aria-labelledby="h-x">
