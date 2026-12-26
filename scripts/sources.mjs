@@ -57,18 +57,3 @@ export const MAJOR = [
   'usni news', 'breaking defense', 'voice of america', 'voa', 'la nación', 'clarín', 'el universal', 'milenio', 'semana', 'el tiempo', 'el mundo', 'abc',
   'forbes', 'business insider', 'fortune', 'cnbc', 'msnbc', 'ms now', 'newsnation', 'the globe and mail', 'cbc', 'japan times', 'scmp',
 ];
-
-// Tags applied to every item by keyword. Order matters only for display.
-export const TAGS = {
-  military: /\b(military|militar(es)?|warships?|buques? de guerra|destructor|destroyer|navy|armada|marines?|pentagon|pent[aá]gono|southcom|comando sur|air ?strikes?|ataque|bombardeo|invasi[oó]n|invasion|drones?|dron(es)?|misil(es)?|missiles?|troops|tropas|guant[aá]namo|minfar|aircraft carrier|portaaviones|spy plane|avi[oó]n esp[ií]a|p-8|rc-135|triton|naval blockade|bloqueo naval|covert|fuerzas armadas|armed forces)\b/i,
-  power: /\b(apag[oó]n|apagones|blackouts?|power (cuts?|outages?|grid)|uni[oó]n el[eé]ctrica|termoel[eé]ctrica|guiteras|d[eé]ficit de generaci[oó]n|sistema el[eé]ctrico|electricity|fuel shortage|combustible)\b/i,
-  unrest: /\b(protests?|protestas?|cacerolazos?|manifestaci[oó]n|manifestaciones|disturbios|riots?|unrest|represi[oó]n|detenidos?|arrests?|crackdown|toque de queda|curfew|presos pol[ií]ticos|political prisoners)\b/i,
-  internet: /\b(internet (shutdown|outage|blackout|cut)|corte de internet|sin internet|etecsa|netblocks|conectividad)\b/i,
-  migration: /\b(migrants?|migrantes?|migraci[oó]n|balseros?|rafters?|coast guard|guardia costera|deport\w*|exodus|[eé]xodo|parole)\b/i,
-  sanctions: /\b(sanci[oó]n|sanciones|sanctions?|embargo|ofac|treasury|tesoro|blacklist)\b/i,
-  diplomacy: /\b(embassy|embajada|diplom\w*|ambassador|embajador|talks|di[aá]logo|negotiat\w*|negocia\w*|rubio|state department|departamento de estado|united nations|naciones unidas)\b/i,
-  aviation: /\b(airspace|espacio a[eé]reo|notam|flights? (cancel\w*|suspend\w*)|vuelos? (cancel\w*|suspend\w*)|airlines?|aerol[ií]neas?|airport|aeropuerto)\b/i,
-};
-
-// A recent item matching this is shown in the Flash lane. Keyword match only, not verification.
-export const FLASH = /\b(air ?strikes?|strikes? (on|against|in) cuba|ataque (a|contra|en) cuba|invasi[oó]n|invasion|bombard\w*|warships?|buques? de guerra|portaaviones|aircraft carrier|naval blockade|bloqueo naval|evacuat\w*|evacuaci[oó]n|airspace clos\w*|closes? (its )?airspace|cierre del espacio a[eé]reo|notam|martial law|ley marcial|state of emergency|estado de emergencia|estado de guerra|movilizaci[oó]n general|desconexi[oó]n total|total blackout|nationwide blackout|apag[oó]n (general|total|masivo|nacional)|colapso (total )?del (sen|sistema)|internet shutdown|corte de internet|toque de queda|curfew|coup|golpe de estado|breaking|urgente|[uú]ltima hora|shots fired|disparos|explosi[oó]n|explosions?|ordered departure|do not travel|military action|acci[oó]n militar)\b/i;

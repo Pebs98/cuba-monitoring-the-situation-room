@@ -5,7 +5,7 @@ import { PHONE } from './phone.js';
 import { lineChart, sparkline } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
-import { assess, LEVELS, TOPIC_NAME } from './watch.js';
+import { assess, chartedMarkets, LEVELS, TOPIC_NAME } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
 import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
@@ -399,7 +399,7 @@ function daysLeft(ends) {
 function marketChart(m, big, marks) {
   const c = m.change24;
   const [key, , span] = RANGES.find((r) => r[0] === state.range);
-  const series = m.hist?.[key] || (key === 'w' ? m.trend : null);
+  const series = m.hist?.[key];
   const box = h('div', { class: 'chart' });
   // Markets close at midnight US Eastern time, so the last full day is the day before the stated end.
   const lastDay = m.ends ? shortDate.format(new Date(Date.parse(m.ends) - 6 * 3600e3)) : '';
@@ -424,13 +424,11 @@ function marketChart(m, big, marks) {
 let marketsSig = '';
 function renderMarkets(r) {
   const mk = state.signals?.markets || {};
-  const all = mk.items || [];
-  const relevant = all.filter((m) => /\b(strike|invade|invasion|military|attack|war)\b/i.test(m.question));
-  const pickd = [...relevant, ...all.filter((m) => !relevant.includes(m))].slice(0, 3);
+  const pickd = chartedMarkets(mk.items || []);
 
   // Up to five timeline events inside the chart's range, the most widely carried first, numbered by time.
   const lead = pickd[0];
-  const series = lead?.hist?.[state.range] || (state.range === 'w' ? lead?.trend : null) || [];
+  const series = lead?.hist?.[state.range] || [];
   // Marks are drawn on the day and week views only: on longer views they would all sit on the last few pixels.
   const from = ['d', 'w'].includes(state.range) ? series[0]?.[0] || Infinity : Infinity;
   const marks = (r?.stories || [])
@@ -492,7 +490,7 @@ function evidenceList(list) {
 function indicatorBody(i) {
   const kids = [];
   if (i.notes?.length) kids.push(h('div', { class: 'notes' }, i.notes.map((n) => h('p', {}, n))));
-  if (i.id === 'market' && i.market?.trend?.length > 1) kids.push(sparkline(i.market.trend, { fmt: (v) => `${num(v, 1)}%`, label: 'Chance of yes over 7 days.' }));
+  if (i.id === 'market' && i.market?.hist?.w) kids.push(sparkline(i.market.hist.w, { fmt: (v) => `${num(v, 1)}%`, label: 'Chance of yes over 7 days.' }));
   if (i.id === 'inside' && i.chart?.length > 1) {
     const box = h('div', { class: 'chart' });
     kids.push(box, h('p', { class: 'cap' }, 'Network routes to Cuba visible worldwide over 7 days, as a share of the usual level. Source: IODA (Internet Outage Detection and Analysis).'));

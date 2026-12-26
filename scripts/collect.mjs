@@ -6,8 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SOURCES, TAGS, FLASH, MAJOR } from './sources.mjs';
+import { SOURCES, MAJOR } from './sources.mjs';
 import { pointInRing, distNm } from '../assets/util.js';
+import { attackMarket, chartedMarkets, countsAsPress, watchedMarkets } from '../assets/watch.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'data');
@@ -125,6 +126,7 @@ export function parseTelegram(html, channel) {
 }
 
 const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const MAJOR_NAMES = MAJOR.map(norm);
 const aboutCuba = (s) => /\b(cuba|cuban[ao]?s?|habana|havana|guant[aá]namo|d[ií]az-canel)\b/i.test(s);
 
 function readJson(file, fallback) {
@@ -174,7 +176,7 @@ async function readSource(src) {
 }
 
 async function collectNews(prevStatus) {
-  const previous = readJson(path.join(STATE, 'news.json'), null) || readJson(path.join(DATA, 'news.json'), { items: [] });
+  const previous = readJson(path.join(STATE, 'news.json'), { items: [] }); // not from data/, which holds a cut-down copy
   const byKey = new Map();
   for (const it of previous.items || []) byKey.set(it.id, it);
   const status = [];
@@ -188,22 +190,25 @@ async function collectNews(prevStatus) {
       return { src, error: why(e), ms: Date.now() - t0 };
     }
   };
-  const results = await Promise.all(SOURCES.filter((s) => !s.google).map(read));
+  const others = Promise.all(SOURCES.filter((s) => !s.google).map(read)); // awaited below
 
   // Google News turns away bursts, so its searches run one at a time, and only every 15 minutes.
+  // They run while the other sources are being read, so one slow source does not hold them up.
   const googleFile = path.join(STATE, 'google.json');
   const googleDue = now - (readJson(googleFile, {}).at || 0) >= 14 * 60000;
   let blocked = false;
+  const google = [];
   for (const src of SOURCES.filter((s) => s.google)) {
     if (!googleDue || blocked) {
-      results.push({ src, wait: true });
+      google.push({ src, wait: true });
       continue;
     }
+    if (google.length) await new Promise((res) => setTimeout(res, 1500));
     const r = await read(src);
-    results.push(r);
+    google.push(r);
     if (/HTTP (429|503)/.test(r.error || '')) blocked = true; // told to slow down: leave the rest for the next turn
-    await new Promise((res) => setTimeout(res, 1500));
   }
+  const results = [...(await others), ...google]; // in this order: a dedicated outlet is entered before a search hit
   if (googleDue) fs.writeFileSync(googleFile, JSON.stringify({ at: now }));
 
   for (const { src, items, error, ms, wait } of results) {
@@ -218,11 +223,10 @@ async function collectNews(prevStatus) {
     const parsed = (items || []).length;
     for (const raw of items || []) {
       if (!raw.title || !raw.url) continue;
-      const text = `${raw.title} ${raw.summary}`;
       // A wire dateline such as "La Habana, 26 dic (Prensa Latina)" does not make a story about Cuba.
       if (src.filter && !aboutCuba(`${raw.title} ${raw.summary.replace(/^[^()]{0,60}\([^()]{2,30}\)\s*/, '')}`)) continue;
       // Open social search is noisy: keep posts that mention Cuba and say something.
-      if ((src.kind === 'bluesky' || src.kind === 'mastodon') && (!aboutCuba(text) || raw.title.length < 80 || /^(https?:\/\/|www\.)/i.test(raw.title))) continue;
+      if (social && (!aboutCuba(raw.title) || raw.title.length < 80 || /^(https?:\/\/|www\.)/i.test(raw.title))) continue;
       if (!raw.ts || raw.ts > now + 3600e3) continue; // undated or future-dated: it would keep coming back as new
       const ts = Math.min(raw.ts, now);
       if (now - ts > (src.keepDays ? src.keepDays * 24 : KEEP_HOURS) * 3600e3) continue;
@@ -235,8 +239,7 @@ async function collectNews(prevStatus) {
       const press = src.lane !== 'rumor';
       if (old && !(press && (old.lane === 'rumor' || (old.google && !src.google)))) continue;
       const pub = norm(raw.publisher || '');
-      const major = !src.google || !!src.trusted || MAJOR.some((m) => pub === norm(m) || pub.startsWith(norm(m) + ' '));
-      const tags = Object.entries(TAGS).filter(([, re]) => re.test(text)).map(([k]) => k);
+      const major = !src.google || !!src.trusted || MAJOR_NAMES.some((m) => pub === m || pub.startsWith(`${m} `));
       byKey.set(id, {
         id,
         title: clip(raw.title, 300),
@@ -249,8 +252,6 @@ async function collectNews(prevStatus) {
         ts: new Date(ts).toISOString(),
         firstSeen: old?.firstSeen || new Date(now).toISOString(),
         summary: clip(raw.summary || '', 260),
-        tags,
-        flash: FLASH.test(text) && (src.lane === 'rumor' || major),
         major,
         kind: src.kind,
         google: !!src.google,
@@ -275,6 +276,16 @@ async function collectNews(prevStatus) {
   // The cap trims the oldest ordinary items first. Long-kept official items are few and stay.
   const items = [...live.filter((it) => !it.keepUntil).slice(0, MAX_ITEMS), ...live.filter((it) => it.keepUntil)].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
   return { news: { generatedAt: new Date(now).toISOString(), items }, status };
+}
+
+// What the page and the relay read: items that can count as reports or official words, with only the
+// fields those two use. Rumors, social posts and minor outlets stay in .state, where they still settle
+// which source a headline belongs to.
+function publishedNews(news) {
+  const items = news.items
+    .filter((i) => countsAsPress(i) || i.lane === 'official')
+    .map(({ title, url, sourceName, lane, lang, ts, summary, major }) => ({ title, url, sourceName, lane, lang, ts, summary: summary || undefined, major: major === false ? false : undefined }));
+  return { generatedAt: news.generatedAt, items };
 }
 
 // ---------- signals ----------
@@ -311,10 +322,10 @@ const SIGNALS = {
       });
     }
     if (!series.length) throw new Error('no usable series');
-    return { series };
+    return { series: [series.find((s) => s.source === 'bgp') || series[0]] }; // the page reads one, bgp when there is one
   },
 
-  // GDELT: Global Database of Events, Language and Tone. Share of world news coverage mentioning Cuba.
+  // Polymarket: open markets about Cuba, their price histories, odds by deadline and the largest bets.
   async markets() {
     const j = await getJson('https://gamma-api.polymarket.com/public-search?q=cuba&limit_per_type=30&events_status=active');
     const items = [];
@@ -363,25 +374,29 @@ const SIGNALS = {
     items.sort((a, b) => b.volume - a.volume);
     const top = items.slice(0, 6);
     // Price history at four ranges, for the charts: a day in 10-minute steps, a week in 3-hour steps,
-    // a month in 6-hour steps, and everything in 12-hour steps.
+    // a month in 6-hour steps, and everything in 12-hour steps. Only for markets the page shows: the rest
+    // need no history, or just the past day of it to spot sharp moves.
     const RANGES = { d: 'interval=1d&bucket_seconds=600', w: 'interval=1w&bucket_seconds=10800', m: 'interval=1m&bucket_seconds=21600', all: 'interval=max' };
+    const shown = new Set([...chartedMarkets(top), attackMarket(top)]);
+    const watched = new Set(watchedMarkets(top));
     for (const it of top) {
       const token = it.token;
       delete it.token;
       it.hist = {};
       if (!token) continue;
-      for (const [key, q] of Object.entries(RANGES)) {
+      const wanted = shown.has(it) ? Object.keys(RANGES) : watched.has(it) ? ['d'] : [];
+      const read = await Promise.all(wanted.map(async (key) => {
         try {
-          const h = await getJson(`https://data-api.polymarket.com/v2/prices-history?token_id=${token}&${q}`);
+          const h = await getJson(`https://data-api.polymarket.com/v2/prices-history?token_id=${token}&${RANGES[key]}`);
           let pts = (h.data || []).map((d) => [d.timestamp * 1000, Math.round(Number(d.price) * 1000) / 10]).filter((d) => Number.isFinite(d[0]) && Number.isFinite(d[1]));
           const stride = Math.ceil(pts.length / 240);
           if (stride > 1) pts = pts.filter((_, i) => i % stride === 0 || i === pts.length - 1);
-          if (pts.length > 1) it.hist[key] = pts;
+          return pts.length > 1 ? [key, pts] : null;
         } catch {
-          /* that range is left out */
+          return null; // that range is left out
         }
-      }
-      it.trend = it.hist.w || null;
+      }));
+      it.hist = Object.fromEntries(read.filter(Boolean));
       const dayAgo = (it.hist.w || []).filter((d) => d[0] <= now - 864e5).pop();
       if (dayAgo) it.change24 = Math.round((it.prob - dayAgo[1]) * 10) / 10;
     }
@@ -535,6 +550,9 @@ function collectHistory(planes) {
   return { generatedAt: new Date(now).toISOString(), samples: history };
 }
 
+// Only the last seven days are compared with (see baseline in watch.js), so only those are published.
+const publishedHistory = (history) => ({ ...history, samples: history.samples.filter((h) => now - h.t < 7 * 864e5).map(({ t, mil, civilOver }) => ({ t, mil, civilOver })) });
+
 // ---------- main ----------
 
 async function main() {
@@ -546,10 +564,12 @@ async function main() {
   const status = { generatedAt: new Date(now).toISOString(), sources: [...n.status, ...s.status, ...p.status] };
 
   const history = collectHistory(p.planes);
-  for (const [name, value] of [['news', n.news], ['signals', s.signals], ['planes', p.planes], ['status', status], ['history', history]]) {
-    const body = JSON.stringify(value);
-    fs.writeFileSync(path.join(DATA, `${name}.json`), body);
-    fs.writeFileSync(path.join(STATE, `${name}.json`), body);
+  const all = { news: n.news, signals: s.signals, planes: p.planes, status, history };
+  // The next run gets everything back. The page gets the same, less what it does not use.
+  const published = { ...all, news: publishedNews(n.news), history: publishedHistory(history) };
+  for (const name of Object.keys(all)) {
+    fs.writeFileSync(path.join(STATE, `${name}.json`), JSON.stringify(all[name]));
+    fs.writeFileSync(path.join(DATA, `${name}.json`), JSON.stringify(published[name]));
   }
 
   const bad = status.sources.filter((x) => !x.ok);

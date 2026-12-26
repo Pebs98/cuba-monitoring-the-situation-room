@@ -227,12 +227,15 @@ function inside({ list, internet, now }) {
   return out;
 }
 
+// The markets watched for sharp moves: the three most traded. The collector lists them in that order.
+export const watchedMarkets = (all) => all.slice(0, 3);
+
 // Sharp moves: the largest change within any one hour, per market, over the past day.
 // Returns [{ ts, from, to, delta, held, question, url }], newest first. Moves under 4 points are ignored,
 // and so are spikes that reverse. held is false while a move is too new to know whether it lasts.
 export function marketMoves(markets, now) {
   const out = [];
-  for (const m of (markets?.items || []).slice(0, 3)) {
+  for (const m of watchedMarkets(markets?.items || [])) {
     const raw = (m.hist?.d || []).filter((p) => now - p[0] < 24 * H);
     // Each price is replaced by the middle value of itself and its two neighbours on each side
     // (about 50 minutes), which removes one-off spikes from single odd trades.
@@ -259,9 +262,16 @@ export function marketMoves(markets, now) {
   return out.sort((a, b) => b.ts - a.ts);
 }
 
+// The market the indicator reads, and the three the page charts: those on an attack first, then the
+// rest. The collector uses the same choice to fetch and publish price histories only where they are shown.
+export const attackMarket = (all) => all.find((m) => /\b(strike|invade|invasion|military (clash|action)|attack)\b/i.test(m.question)) || null;
+export function chartedMarkets(all) {
+  const relevant = all.filter((m) => /\b(strike|invade|invasion|military|attack|war)\b/i.test(m.question));
+  return [...relevant, ...all.filter((m) => !relevant.includes(m))].slice(0, 3);
+}
+
 function market({ markets, moves, now }) {
-  const all = markets?.items || [];
-  const m = all.find((x) => /\b(strike|invade|invasion|military (clash|action)|attack)\b/i.test(x.question)) || null;
+  const m = attackMarket(markets?.items || []);
   const out = { id: 'market', name: 'Market odds', evidence: [], notes: [], market: m };
   if (!m) {
     out.state = 'unknown';
