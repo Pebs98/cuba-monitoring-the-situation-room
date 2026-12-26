@@ -25,7 +25,7 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 
 ## Live aircraft and X posts: the relay
 
-`relay/worker.js` is a small Cloudflare Worker (free plan). While someone has the page open, `.github/workflows/live.yml` pushes aircraft positions to it every 20 seconds and the page reads them from there. With a Grok key connected it also serves posts from X: credits are only spent when someone has the page open, each answer is kept for an hour, and there are at most 12 refreshes a day. See `relay/README.md`. The page finds the relay through `PLANE_RELAY` in `assets/config.js`.
+`relay/worker.js` is a small Cloudflare Worker (free plan). While someone has the page open, `.github/workflows/live.yml` pushes aircraft positions to it every 20 seconds and the page reads them from there. With a Grok key connected it also serves posts from X: credits are only spent when someone has the page open, each answer is kept for two hours, and there are at most 6 refreshes a day (about 10 US cents each). See `relay/README.md`. The page finds the relay through `PLANE_RELAY` in `assets/config.js`.
 
 ## Run it locally
 

@@ -2,6 +2,11 @@ name = "cuba-planes"
 main = "worker.js"
 compatibility_date = "2026-06-01"
 
+# How often the relay may ask Grok for X posts. One refresh costs about 10 US cents.
+[vars]
+X_TTL_MIN = "120"
+X_DAILY_MAX = "6"
+
 [[durable_objects.bindings]]
 name = "HUB"
 class_name = "Hub"

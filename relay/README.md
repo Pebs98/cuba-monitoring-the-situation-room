@@ -3,7 +3,7 @@
 A small Cloudflare Worker (the free plan is enough) that gives the page two things it cannot get by itself:
 
 - **Live aircraft.** Aircraft networks do not let web pages call them, and they refuse requests from Cloudflare. So while someone has the page open, the GitHub workflow in `.github/workflows/live.yml` reads aircraft every 20 seconds and pushes them to the relay, and the page reads them from there. When nobody is watching, nothing runs. After opening the page it takes 5 to 15 minutes for the feed to start, because GitHub starts scheduled jobs late.
-- **Posts from X**, found by Grok (the xAI API). Credits are only spent when someone has the page open. Each answer is kept for an hour, and there are at most 12 refreshes a day.
+- **Posts from X**, found by Grok (the xAI API). Credits are only spent when someone has the page open. Each answer is kept for two hours, and there are at most 6 refreshes a day (about 10 US cents each).
 
 ## Set up
 
@@ -33,4 +33,4 @@ Then set `PLANE_RELAY` in `assets/config.js` to the worker's address.
 
 ## Settings
 
-Optional plain variables in `wrangler.toml` under `[vars]`: `X_TTL_MIN` (minutes an X answer is kept, default 60), `X_DAILY_MAX` (refreshes a day, default 12), `XAI_MODEL`, `XAI_BASE_URL`.
+Plain variables in `wrangler.toml` under `[vars]`: `X_TTL_MIN` (minutes an X answer is kept, set to 120), `X_DAILY_MAX` (refreshes a day, set to 6), and optionally `XAI_MODEL`, `XAI_BASE_URL`.

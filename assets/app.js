@@ -159,7 +159,7 @@ function renderWire() {
       : x.off
         ? `Live posts are off: ${x.off}. Each account opens on X.`
         : posts.length
-          ? `Posts about Cuba from ten of the accounts below, found by Grok search ${since(x.fetched || x.at)}. Open a post to confirm its wording. Refreshed at most once an hour, and only while someone has this page open.${extra}`
+          ? `Posts about Cuba from ten of the accounts below, found by Grok search ${since(x.fetched || x.at)}. Open a post to confirm its wording. Refreshed at most once every two hours, and only while someone has this page open.${extra}`
           : `No recent posts about Cuba from these accounts at the last check.${extra}`;
 }
 
@@ -311,7 +311,7 @@ async function load() {
   renderHealth();
 }
 
-// X posts: the relay only spends Grok credits when a page asks, and at most once an hour.
+// X posts: the relay only spends Grok credits when a page asks, and at most once every two hours.
 async function loadX() {
   if (!PLANE_RELAY || document.hidden) return;
   try {
