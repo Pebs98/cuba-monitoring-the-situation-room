@@ -218,7 +218,8 @@ async function collectNews(prevStatus) {
     for (const raw of items || []) {
       if (!raw.title || !raw.url) continue;
       const text = `${raw.title} ${raw.summary}`;
-      if (src.filter && !aboutCuba(text)) continue;
+      // A wire dateline such as "La Habana, 26 dic (Prensa Latina)" does not make a story about Cuba.
+      if (src.filter && !aboutCuba(`${raw.title} ${raw.summary.replace(/^[^()]{0,60}\([^()]{2,30}\)\s*/, '')}`)) continue;
       // Open social search is noisy: keep posts that mention Cuba and say something.
       if ((src.kind === 'bluesky' || src.kind === 'mastodon') && (!aboutCuba(text) || raw.title.length < 80 || /^(https?:\/\/|www\.)/i.test(raw.title))) continue;
       if (!raw.ts || raw.ts > now + 3600e3) continue; // undated or future-dated: it would keep coming back as new
@@ -404,18 +405,43 @@ const SIGNALS = {
         }
         const yes = outcomes?.findIndex((o) => /^yes$/i.test(o));
         if (yes == null || yes < 0 || !prices?.[yes]) continue;
+        let tokens = [];
+        try {
+          tokens = typeof m.clobTokenIds === 'string' ? JSON.parse(m.clobTokenIds) : m.clobTokenIds || [];
+        } catch {
+          /* no token: the market is listed without a trend line */
+        }
         items.push({
           question: m.question || ev.title,
           prob: Math.round(Number(prices[yes]) * 1000) / 10,
           volume: Math.round(Number(m.volume || m.volumeNum || 0)),
           ends: m.endDate || ev.endDate || null,
           url: `https://polymarket.com/event/${ev.slug}`,
+          token: tokens[yes] || null,
+          change24: Number.isFinite(Number(m.oneDayPriceChange)) && m.oneDayPriceChange != null ? Math.round(Number(m.oneDayPriceChange) * 1000) / 10 : null,
         });
       }
     }
     if (!items.length) throw new Error('no open Cuba markets found');
     items.sort((a, b) => b.volume - a.volume);
-    return { items: items.slice(0, 8) };
+    const top = items.slice(0, 6);
+    // Seven days of prices for each market, in 3-hour steps, for the trend line and the 24-hour change.
+    for (const it of top) {
+      const token = it.token;
+      delete it.token;
+      if (!token) continue;
+      try {
+        const h = await getJson(`https://data-api.polymarket.com/v2/prices-history?token_id=${token}&interval=1w&bucket_seconds=10800`);
+        const pts = (h.data || []).map((d) => [d.timestamp * 1000, Math.round(Number(d.price) * 1000) / 10]).filter((d) => Number.isFinite(d[0]) && Number.isFinite(d[1]));
+        if (pts.length < 2) continue;
+        it.trend = pts;
+        const dayAgo = pts.filter((d) => d[0] <= now - 864e5).pop();
+        if (dayAgo) it.change24 = Math.round((it.prob - dayAgo[1]) * 10) / 10;
+      } catch {
+        /* keep the market without a trend line */
+      }
+    }
+    return { items: top };
   },
 
   // NHC: National Hurricane Center.

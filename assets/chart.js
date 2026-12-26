@@ -105,3 +105,27 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
   }
   box._draw = draw;
 }
+
+// Small trend line with no axes, for a list row. points: [[time, value], ...]
+export function sparkline(points, { fmt = (v) => String(v), label = '' } = {}) {
+  const W = 160;
+  const H = 36;
+  const pad = 5;
+  const ys = points.map((p) => p[1]);
+  const lo = Math.min(...ys);
+  const hi = Math.max(...ys);
+  const x0 = points[0][0];
+  const x1 = points[points.length - 1][0];
+  const X = (t) => pad + ((t - x0) / (x1 - x0 || 1)) * (W - pad * 2 - 4);
+  const Y = (v) => (hi === lo ? H / 2 : pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2));
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join('');
+  const last = points[points.length - 1];
+  const text = `${label} Low ${fmt(lo)}, high ${fmt(hi)}, now ${fmt(last[1])}.`;
+  const S = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
+  return S('svg', { class: 'spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': text },
+    S('title', {}, text),
+    S('path', { class: 'area', d: `${d}L${X(x1).toFixed(1)} ${H}L${X(x0).toFixed(1)} ${H}Z` }),
+    S('path', { class: 'line', d, 'vector-effect': 'non-scaling-stroke' }),
+    S('circle', { class: 'end', cx: X(last[0]), cy: Y(last[1]), r: 3 }),
+  );
+}

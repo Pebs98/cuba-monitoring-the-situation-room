@@ -1,6 +1,6 @@
 // Page logic: clocks, signal tiles, news lanes, signal panels, source health.
 import { $, h, link, getJson, ago, since, havanaTime, num } from './util.js';
-import { lineChart } from './chart.js';
+import { lineChart, sparkline } from './chart.js';
 import { initPlanes } from './planes.js';
 import { ACCOUNTS, LINKS } from './directory.js';
 import { PLANE_RELAY } from './config.js';
@@ -85,11 +85,29 @@ function renderSignalTiles() {
     level: net ? (net.latestPct < 60 ? 'crit' : net.latestPct < 90 ? 'warn' : 'good') : '',
   });
   const top = s?.markets?.items?.[0];
-  if (top) tile('market', { value: num(top.prob, top.prob < 10 ? 1 : 0), unit: '%', note: top.question });
+  if (top) tile('market', { value: num(top.prob, top.prob < 10 ? 1 : 0), unit: '%', note: `${top.question}${top.change24 ? ` ${top.change24 > 0 ? '▲' : '▼'} ${num(Math.abs(top.change24), 1)} pts in 24 h` : ''}` });
   else tile('market', { value: '…', note: s ? 'No open Cuba market found' : 'Waiting for the collector' });
 }
 
 // ---------- news ----------
+
+// Group headlines that tell the same story, so one event is one line. Newest first in, newest leads.
+const STOP = new Set('the a an of to in on for and as at by with from is are its his her after over amid says say new de la el en los las del que y un una por con se su al es tras ante sobre para cuba cuban cubans cubano cubana eeuu ee uu us usa united states estados unidos'.split(' '));
+const keyWords = (t) => new Set(t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter((w) => w.length > 2 && !STOP.has(w)));
+function stories(items) {
+  const out = [];
+  for (const it of items) {
+    const w = keyWords(it.title);
+    const hit = out.find((c) => {
+      let same = 0;
+      for (const x of w) if (c.w.has(x)) same++;
+      return same >= 2 && same / Math.min(w.size, c.w.size) >= 0.6;
+    });
+    if (hit) hit.more.push(it);
+    else out.push({ lead: it, w, more: [] });
+  }
+  return out;
+}
 
 // Collector items plus X posts from the relay, newest first.
 function allItems() {
@@ -100,7 +118,8 @@ function allItems() {
   return [...base, ...(x.accounts || []).map((p) => post(p, 'accounts')), ...(x.chatter || []).map((p) => post(p, 'rumor'))].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 }
 
-function itemNode(it, { showLane = true } = {}) {
+function itemNode(it, { showLane = true, more = [] } = {}) {
+  const others = [...new Set(more.map((m) => m.sourceName))].filter((n) => n !== it.sourceName);
   return h('li', { class: `item lane-${it.lane}${it.flash ? ' is-flash' : ''}` },
     h('time', { datetime: it.ts, title: havanaTime(it.ts) }, ago(it.ts)),
     h('div', {},
@@ -110,7 +129,8 @@ function itemNode(it, { showLane = true } = {}) {
         h('span', { class: 'src' }, it.sourceName),
         showLane ? h('span', { class: `lane lane-${it.lane}` }, LANES[it.lane]) : null,
         it.lang === 'es' ? h('span', { class: 'lang', title: 'In Spanish' }, 'ES') : null,
-        it.tags.map((t) => h('span', { class: 'tag' }, TAG_LABEL[t] || t)),
+        it.tags.slice(0, 2).map((t) => h('span', { class: 'tag' }, TAG_LABEL[t] || t)),
+        others.length ? h('span', { class: 'also' }, `Also reported by ${others.slice(0, 4).join(', ')}${others.length > 4 ? ` and ${others.length - 4} more` : ''}`) : null,
       ),
     ),
   );
@@ -134,12 +154,17 @@ function renderWire() {
   $('#wire-count').textContent = state.news ? `${list.length} item${list.length === 1 ? '' : 's'} from the past 72 hours` : '';
 
   const now = Date.now();
-  const flash = items.filter((i) => i.flash && i.lane !== 'rumor' && now - Date.parse(i.ts) < 12 * 3600e3).slice(0, 40);
-  $('#flash-list').replaceChildren(...flash.map((i) => itemNode(i)));
+  const flash = stories(items.filter((i) => i.flash && i.lane !== 'rumor' && now - Date.parse(i.ts) < 12 * 3600e3)).slice(0, 14);
+  $('#flash-list').replaceChildren(...flash.map((c) => itemNode(c.lead, { more: c.more })));
   $('#flash-empty').hidden = flash.length > 0;
   $('#flash-empty').textContent = state.news ? 'No item in the past 12 hours matched an alert keyword.' : 'Waiting for the first collector run.';
 
-  const rumors = items.filter((i) => i.lane === 'rumor' && (state.chatter === 'all' || i.kind === state.chatter)).slice(0, 80);
+  // In the mixed view no single source may fill the list: five newest each. Its own tab shows everything.
+  const perSource = {};
+  const rumors = items
+    .filter((i) => i.lane === 'rumor' && (state.chatter === 'all' || i.kind === state.chatter))
+    .filter((i) => state.chatter !== 'all' || (perSource[i.source || i.sourceName] = (perSource[i.source || i.sourceName] || 0) + 1) <= 5)
+    .slice(0, 80);
   $('#rumor-list').replaceChildren(...rumors.map((i) => itemNode(i, { showLane: false })));
   $('#rumor-empty').hidden = rumors.length > 0;
   $('#rumor-empty').textContent = !state.news
@@ -214,13 +239,17 @@ function renderSignals() {
 
   $('#mkt-note').textContent = stamped(s.markets);
   $('#mkt-list').replaceChildren(
-    ...(s.markets?.items || []).slice(0, 6).map((m) =>
-      h('li', {},
+    ...(s.markets?.items || []).slice(0, 6).map((m) => {
+      const pct = (v) => `${num(v, v < 10 ? 1 : 0)}%`;
+      const c = m.change24;
+      const change = c == null ? 'no 24 h figure' : c === 0 ? 'flat in 24 h' : `${c > 0 ? '▲' : '▼'} ${num(Math.abs(c), 1)} pts in 24 h`;
+      return h('li', {},
         h('div', { class: 'q' }, link(m.url, m.question)),
-        h('div', { class: 'meter', role: 'img', 'aria-label': `${m.prob}% yes` }, h('i', { style: `width:${Math.max(1, m.prob)}%` })),
-        h('div', { class: 'p' }, h('b', {}, `${num(m.prob, m.prob < 10 ? 1 : 0)}%`), h('span', {}, ` yes · $${num(m.volume)} traded`)),
-      ),
-    ),
+        m.trend?.length > 1 ? sparkline(m.trend, { fmt: pct, label: 'Chance of yes over 7 days.' }) : h('span', { class: 'nospark' }, 'No 7-day history'),
+        h('div', { class: 'p' }, h('b', {}, pct(m.prob)), h('span', { class: c > 0 ? 'up' : c < 0 ? 'down' : '' }, change)),
+        h('div', { class: 'vol' }, `7-day line · $${num(m.volume)} traded`),
+      );
+    }),
   );
   $('#mkt-empty').hidden = !!s.markets?.items?.length;
 

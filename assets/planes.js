@@ -133,7 +133,16 @@ export function initPlanes({ onStats }) {
     })
     .catch(() => $('#map-status').append(' Base map failed to load.'));
 
-  L.rectangle([[WATCH.s, WATCH.w], [WATCH.n, WATCH.e]], { color: '#8e9bb3', weight: 1, dashArray: '4 6', fill: false, interactive: false, opacity: 0.5 }).addTo(map);
+  // Board furniture: a latitude and longitude grid, range rings around Havana, and a slow radar sweep.
+  const HAVANA = [23.113, -82.366];
+  for (let lat = 12; lat <= 34; lat += 2) L.polyline([[lat, -98], [lat, -62]], { className: 'graticule', interactive: false }).addTo(map);
+  for (let lon = -98; lon <= -62; lon += 2) L.polyline([[11, lon], [34, lon]], { className: 'graticule', interactive: false }).addTo(map);
+  for (const nm of [100, 200, 300]) {
+    L.circle(HAVANA, { radius: nm * 1852, className: 'ring-nm', interactive: false }).addTo(map);
+    L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${nm} nm</span>`, iconSize: [0, 0] }) }).addTo(map);
+  }
+  L.marker(HAVANA, { interactive: false, keyboard: false, zIndexOffset: -1000, icon: L.divIcon({ className: 'sweep', html: '<i></i>', iconSize: [0, 0] }) }).addTo(map);
+  L.rectangle([[WATCH.s, WATCH.w], [WATCH.n, WATCH.e]], { className: 'watchbox', interactive: false }).addTo(map);
 
   for (const p of PLACES.filter((p) => p.show)) {
     L.marker([p.lat, p.lon], {
@@ -290,9 +299,8 @@ export function initPlanes({ onStats }) {
         const a = c.a;
         const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
         return h('tr', { class: `row-${c.cls}${selected === a.hex ? ' is-sel' : ''}`, tabindex: 0, onclick: () => select(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), select(a.hex)) },
-          h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign')),
+          h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign'), h('small', {}, a.reg || a.hex.toUpperCase())),
           h('td', {}, a.type || h('span', { class: 'dim' }, '?'), note ? h('small', {}, note) : null),
-          h('td', {}, a.reg || h('span', { class: 'dim' }, a.hex.toUpperCase())),
           h('td', { class: 'n' }, a.ground ? 'ground' : a.alt != null ? num(a.alt) : '?'),
           h('td', { class: 'n' }, a.gs != null ? num(a.gs) : '?'),
           h('td', {}, a.old ? h('span', { class: 'chip' }, `${Math.max(1, Math.round((Date.now() - a.at) / 60000))} min ago`) : null, c.over ? h('span', { class: 'chip chip-over' }, 'over Cuba') : null, ' ', where(a)),
