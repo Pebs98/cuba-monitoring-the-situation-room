@@ -192,7 +192,7 @@ function photo(titles, kind) {
       }
       const j = await photoCache.get(title);
       const src = j?.thumbnail?.source;
-      if (src && /^https:\/\/upload\.wikimedia\.org\//.test(src)) return show(j.title, src, j.content_urls?.desktop?.page);
+      if (src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src)) return show(j.title, src, j.content_urls?.desktop?.page);
     }
   })();
   return fig;

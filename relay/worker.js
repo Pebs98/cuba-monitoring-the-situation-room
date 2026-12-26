@@ -165,8 +165,10 @@ export function briefPack(items, now, minOutlets = 3, known = new Set()) {
   // Headlines not in English, for translation: first those that lead a story carried by two or more
   // outlets, then the newest others. `known` holds what earlier runs already translated.
   const leads = stories(press).filter((c) => !c.items.some((i) => i.lang === 'en') && new Set(c.items.map((i) => i.sourceName)).size >= 2).map((c) => c.items[0].title);
+  // Then headlines on the subject, then everything else not in English.
+  const onTopic = /buque|guerra|militar|ataque|invasi|bombarde|tropas|misil|dron|vuelos|espacio a[eé]reo|\bfaa\b|diplom|embajada|sancion|trump|rubio|pent[aá]gono|ee\.? ?uu|estados unidos|washington|apag[oó]n|moviliza|sirenas|evacua/i;
   const rest = press.filter((i) => i.lang && i.lang !== 'en').map((i) => i.title);
-  const foreign = [...new Set([...leads, ...rest])].filter((t) => !known.has(t)).slice(0, 60);
+  const foreign = [...new Set([...leads, ...rest.filter((t) => onTopic.test(t)), ...rest])].filter((t) => !known.has(t)).slice(0, 120);
   return { events, headlines, foreign };
 }
 
@@ -383,7 +385,7 @@ export class Hub {
         await this.storage.put('briefTotal', total + 1); // counted only once a paid call is about to be made
         const answer = await askBrief(env, pack, cached.model);
         for (const [orig, en] of answer.titles) store[orig] = { en, t: now };
-        const keep = Object.entries(store).sort((a, b) => b[1].t - a[1].t).slice(0, 400);
+        const keep = Object.entries(store).sort((a, b) => b[1].t - a[1].t).slice(0, 900);
         await this.storage.put('titles', Object.fromEntries(keep));
         const fresh = { ...answer, v: BRIEF_VERSION, titles: keep.map(([orig, v]) => [orig, v.en]), at: now, written: now, newsAt, day, count: count + 1, error: '' };
         await this.storage.put('brief', fresh);
