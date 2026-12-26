@@ -13,7 +13,7 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 
 ## How it works
 
-- `index.html`, `assets/`, `vendor/` are the page. The browser fetches aircraft directly, every 20 seconds, from adsb.lol, then airplanes.live, then OpenSky, then the collector's last snapshot.
+- `index.html`, `assets/`, `vendor/` are the page. It shows the collector's last aircraft snapshot. Free aircraft networks do not let web pages call them directly, so truly live positions (every 20 seconds) need the small relay in `relay/`.
 - `scripts/collect.mjs` reads every source in `scripts/sources.mjs` and writes `data/*.json`. It needs Node 20 or newer and has no dependencies.
 - `.github/workflows/collect.yml` runs the collector every 5 minutes (GitHub often runs schedules late) and publishes the result to GitHub Pages.
 
@@ -51,5 +51,5 @@ Edit `scripts/sources.mjs` for feeds and keywords, and `assets/directory.js` for
 
 ## Credits
 
-Aircraft data: adsb.lol (Open Database License), airplanes.live, OpenSky Network. Coastlines: Natural Earth. Map library: Leaflet.
+Aircraft data: adsb.fi, with adsb.lol (Open Database License) as backup. Coastlines: Natural Earth. Map library: Leaflet.
 Signals: IODA at Georgia Tech, GDELT, Polymarket, US Geological Survey, Open-Meteo, US National Hurricane Center.

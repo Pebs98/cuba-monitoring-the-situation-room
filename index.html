@@ -44,7 +44,7 @@
   <section class="panel p-map" aria-labelledby="h-map">
     <div class="phead">
       <h2 id="h-map">Aircraft over and around Cuba</h2>
-      <span id="map-status" class="status">Connecting to aircraft data…</span>
+      <span id="map-status" class="status">Loading aircraft data…</span>
     </div>
     <div class="mapwrap">
       <div id="map" aria-label="Map of aircraft positions around Cuba"></div>
@@ -54,11 +54,10 @@
         <li><span class="dot dot-cuban"></span>Cuban-registered</li>
         <li><span class="dot dot-civil"></span>Civil</li>
         <li><span class="dot dot-emergency"></span>Emergency code</li>
-        <li><span class="dot dot-civil" style="opacity:.45"></span>Dimmed: last seen in snapshot</li>
         <li><span class="ring"></span>Earthquake, 7 days</li>
       </ul>
     </div>
-    <p class="fine">Positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves, picked up by volunteer receivers (OpenSky Network live, adsb.fi and adsb.lol for the snapshot). Cuba has few receivers, so low-flying aircraft and any aircraft with its transponder off will not appear. The dashed box is the watch area. Military aircraft are shown for a wider region, Florida to Jamaica.</p>
+    <p class="fine">Positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves, picked up by volunteer receivers (data from adsb.fi, with adsb.lol as backup). Cuba has few receivers, so low-flying aircraft and any aircraft with its transponder off will not appear. The dashed box is the watch area. Military aircraft are shown for a wider region, Florida to Jamaica.</p>
     <div class="tablewrap">
       <table class="actable">
         <thead><tr><th>Callsign</th><th>Type</th><th>Registration</th><th class="n">Altitude, ft</th><th class="n">Speed, kt</th><th>Position</th></tr></thead>
@@ -150,7 +149,7 @@
 </main>
 
 <footer class="foot">
-  <p>Aircraft refresh in your browser about once a minute. News and signals are gathered by a scheduled collector every 5 to 20 minutes. Times are Havana time unless marked. Distances are in nautical miles (nm), speeds in knots (kt).</p>
+  <p>Aircraft, news and signals are gathered by a scheduled collector every 5 to 20 minutes. With the optional relay, aircraft refresh every 20 seconds. Times are Havana time unless marked. Distances are in nautical miles (nm), speeds in knots (kt).</p>
 </footer>
 
 <script src="vendor/leaflet.js"></script>

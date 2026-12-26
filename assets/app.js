@@ -1,5 +1,5 @@
 // Page logic: clocks, signal tiles, news lanes, signal panels, source health.
-import { $, h, link, getJson, ago, havanaTime, num } from './util.js';
+import { $, h, link, getJson, ago, since, havanaTime, num } from './util.js';
 import { lineChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { ACCOUNTS, LINKS } from './directory.js';
@@ -60,7 +60,7 @@ function renderNewsTiles() {
   const flash6 = items.filter((i) => i.flash && i.lane !== 'rumor' && now - Date.parse(i.ts) < 6 * 3600e3);
   tile('flash', {
     value: state.news ? flash6.length : '…',
-    note: state.news ? (flash6.length ? `Newest ${ago(flash6[0].ts)} ago. Keyword matches, not verified` : 'No alert keywords in the past 6 hours') : 'Waiting for the collector',
+    note: state.news ? (flash6.length ? `Newest ${since(flash6[0].ts)}. Keyword matches, not verified` : 'No alert keywords in the past 6 hours') : 'Waiting for the collector',
     level: flash6.length >= 15 ? 'crit' : flash6.length >= 5 ? 'warn' : '',
   });
   const last3 = press.filter((i) => now - Date.parse(i.ts) < 3 * 3600e3).length / 3;
@@ -80,7 +80,7 @@ function renderSignalTiles() {
   tile('internet', {
     value: net ? net.latestPct : '…',
     unit: net ? '%' : '',
-    note: net ? `of the 7-day normal${s.internet.ok ? '' : `. Last reading ${ago(s.internet.at)} ago`}` : s ? 'Connectivity source not answering' : 'Waiting for the collector',
+    note: net ? `of the 7-day normal${s.internet.ok ? '' : `. Last reading ${since(s.internet.at)}`}` : s ? 'Connectivity source not answering' : 'Waiting for the collector',
     level: net ? (net.latestPct < 60 ? 'crit' : net.latestPct < 90 ? 'warn' : 'good') : '',
   });
   const top = s?.markets?.items?.[0];
@@ -179,7 +179,7 @@ function setupFilters() {
 function stamped(sig) {
   if (!sig) return 'Waiting for the collector';
   if (!sig.at) return 'Source not answering';
-  return sig.ok ? `Updated ${ago(sig.at)} ago` : `Source not answering. Last reading ${ago(sig.at)} ago`;
+  return sig.ok ? `Updated ${since(sig.at)}` : `Source not answering. Last reading ${since(sig.at)}`;
 }
 
 function renderSignals() {
@@ -241,7 +241,7 @@ function renderHealth() {
   const src = st?.sources || [];
   const ok = src.filter((x) => x.ok).length;
   const on = src.filter((x) => !x.off).length;
-  $('#health-summary').textContent = st ? `${ok} of ${on} active sources answered at the last run, ${ago(st.generatedAt)} ago.` : 'Waiting for the first collector run.';
+  $('#health-summary').textContent = st ? `${ok} of ${on} active sources answered at the last run, ${since(st.generatedAt)}.` : 'Waiting for the first collector run.';
   const groupName = { ...LANES, signal: 'Signal' };
   $('#health-rows').replaceChildren(
     ...src
@@ -253,7 +253,7 @@ function renderHealth() {
           h('td', {}, groupName[x.group] || x.group),
           h('td', {}, h('span', { class: `pill ${x.ok ? 'is-good' : x.off ? '' : 'is-bad'}` }, x.ok ? 'OK' : x.off ? 'Off' : 'Failed')),
           h('td', { class: 'n' }, x.ok ? x.count : ''),
-          h('td', {}, x.ok ? '' : x.off ? x.error : `${x.error}${x.lastOk ? `. Last worked ${ago(x.lastOk)} ago` : '. Has not worked yet'}`),
+          h('td', {}, x.ok ? '' : x.off ? x.error : `${x.error}${x.lastOk ? `. Last worked ${since(x.lastOk)}` : '. Has not worked yet'}`),
         ),
       ),
   );
@@ -265,7 +265,7 @@ function renderHealth() {
   } else {
     const mins = (Date.now() - Date.parse(st.generatedAt)) / 60000;
     feed.className = `status ${mins > 120 ? 'is-bad' : mins > 35 ? 'is-warn' : 'is-good'}`;
-    feed.textContent = `Feeds collected ${ago(st.generatedAt)} ago${mins > 35 ? '. The collector is running late' : ''}`;
+    feed.textContent = `Feeds collected ${since(st.generatedAt)}${mins > 35 ? '. The collector is running late' : ''}`;
   }
 }
 

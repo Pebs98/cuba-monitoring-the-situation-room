@@ -41,6 +41,9 @@ export function ago(ts, now = Date.now()) {
   return `${Math.round(s / 86400)} d`;
 }
 
+// "just now", "4 min ago"
+export const since = (ts) => (ago(ts) === 'now' ? 'just now' : `${ago(ts)} ago`);
+
 const havana = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 export const havanaTime = (ts) => `${havana.format(new Date(ts))} Havana time`;
 

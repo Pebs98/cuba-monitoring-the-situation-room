@@ -47,12 +47,11 @@ const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'gene
 const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <= b.e;
 
 // ---------- sources ----------
-// Free ADS-B networks with type and military data (adsb.fi, adsb.lol) do not let web pages call them
-// directly. So the page combines two things:
-//   live:     OpenSky Network, called from the browser (positions only), or your own relay if
-//             PLANE_RELAY is set in config.js (full data, see relay/README.md);
-//   snapshot: data/planes.json, written by the collector every 5 to 20 minutes, which carries
-//             aircraft type, registration and the military flag.
+// Free ADS-B networks (adsb.fi, adsb.lol, OpenSky) do not let other web pages call them directly.
+// So the page reads two things:
+//   snapshot: data/planes.json, written by the collector every 5 to 20 minutes;
+//   live:     your own relay, if PLANE_RELAY is set in config.js (see relay/README.md),
+//             which serves the same data fresh every 20 seconds.
 
 function fromReadsb(a, at, forceMil) {
   const ground = a.alt_baro === 'ground';
@@ -75,9 +74,8 @@ function fromReadsb(a, at, forceMil) {
 }
 
 const relay = {
-  name: 'your relay (adsb.fi data)',
+  name: 'the relay (adsb.fi data)',
   interval: 20,
-  full: true,
   async fetch() {
     const j = await getJson(`${PLANE_RELAY.replace(/\/$/, '')}/cuba`);
     const now = Date.now();
@@ -85,26 +83,7 @@ const relay = {
   },
 };
 
-const openSky = {
-  name: 'OpenSky Network',
-  interval: 60, // anonymous callers get a small daily allowance, so do not poll faster
-  async fetch() {
-    const j = await getJson(`https://opensky-network.org/api/states/all?lamin=${WATCH.s}&lomin=${WATCH.w}&lamax=${WATCH.n}&lomax=${WATCH.e}`, { cache: 'default' });
-    return (j.states || [])
-      .filter((s) => s[5] != null && s[6] != null)
-      .map((s) => ({
-        hex: String(s[0]).toLowerCase(), call: (s[1] || '').trim(), reg: '', type: '', desc: '',
-        lat: s[6], lon: s[5],
-        alt: s[8] ? 0 : s[7] != null ? Math.round(s[7] * 3.28084) : null,
-        ground: !!s[8],
-        gs: s[9] != null ? Math.round(s[9] * 1.94384) : null,
-        track: s[10], squawk: s[14] || '', mil: false,
-        at: (s[3] || j.time) * 1000,
-      }));
-  },
-};
-
-const LIVE = PLANE_RELAY ? relay : openSky;
+const LIVE = PLANE_RELAY ? relay : null;
 
 // ---------- classification ----------
 
@@ -288,12 +267,14 @@ export function initPlanes({ onStats }) {
     const status = $('#map-status');
     status.className = `status ${isLive ? 'is-good' : hasSnap ? 'is-warn' : 'is-bad'}`;
     status.textContent = isLive
-      ? `Live from ${LIVE.name}, refreshed every ${LIVE.interval} s.${!LIVE.full && hasSnap ? ` Types, military flags and dimmed aircraft come from a snapshot ${snapMin} min old.` : ''}`
+      ? `Live from ${LIVE.name}, refreshed every ${LIVE.interval} s`
       : hasSnap
-        ? `Snapshot ${snapMin} min old. ${live.error ? `Live source not answering (${live.error}).` : 'Connecting to the live source…'}`
-        : live.error
-          ? `No aircraft data. ${live.error}. No snapshot yet.`
-          : 'Connecting to aircraft data…';
+        ? LIVE
+          ? `Snapshot ${snapMin} min old. Live relay not answering (${live.error || 'connecting'}).`
+          : `Snapshot ${snapMin} min old. Positions update every 5 to 20 minutes.`
+        : snap.fetched
+          ? 'No aircraft snapshot yet. It appears after the first collector run.'
+          : 'Loading aircraft data…';
 
     // table
     const body = $('#ac-rows');
@@ -367,7 +348,7 @@ export function initPlanes({ onStats }) {
         /* no snapshot yet */
       }
     }
-    if (now >= live.next) {
+    if (LIVE && now >= live.next) {
       try {
         live.list = await LIVE.fetch();
         live.at = Date.now();
