@@ -433,7 +433,7 @@ const SIGNAL_NAMES = {
 };
 
 // Minutes between readings of each signal. The collector runs more often than these sources change.
-const SIGNAL_EVERY = { internet: 15, markets: 10, travel: 60 };
+const SIGNAL_EVERY = { internet: 15, markets: 4, travel: 60 };
 
 async function collectSignals(prevStatus) {
   const previous = readJson(path.join(STATE, 'signals.json'), {});

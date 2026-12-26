@@ -161,17 +161,21 @@ function renderX() {
   $('#ship-list').replaceChildren(
     ...ships.map((s) => {
       const info = shipInfo(s.name, s.type);
-      return h('li', { class: 'force is-ship' },
-        shipPhoto(s, info),
-        h('div', { class: 'ftext' },
-          h('p', { class: 'fname' }, h('b', {}, s.name), h('span', { class: 'kind' }, info ? info.cls : s.type || 'type not identified')),
+      return forceCard({
+        key: `ship:${s.name}:${s.ts}`,
+        cls: 'is-ship',
+        figure: shipPhoto(s, info),
+        name: s.name,
+        kind: info ? info.cls : s.type || 'type not identified',
+        brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : h('span', { class: 'dim' }, 'Not counted'), ` · reported ${since(s.ts)}`],
+        more: [
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
           info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
-          info ? h('p', { class: 'nums' }, numbers(info.troops, info.missiles, 'launch cells'), info.count ? ` ${info.count}` : '') : null,
+          info?.count ? h('p', { class: 'nums' }, info.count) : null,
           h('p', { class: 'seen' }, `“${s.quote}”`),
-          h('span', { class: 'src' }, `Reported ${since(s.ts)} · `, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
-        ),
-      );
+          h('span', { class: 'src' }, s.url ? link(s.url, s.handle ? `@${s.handle}` : 'source') : 'source not linked', s.placed ? (s.area ? ` · drawn as a zone along the ${s.area.replace(' of Cuba', '')}` : ` · drawn within about ${s.loose} nm`) : ' · no place named, not drawn'),
+        ],
+      });
     }),
   );
   if (!ships.length) $('#ship-list').replaceChildren(h('li', { class: 'none' }, x.off ? 'Ship reports are off.' : 'No ship position reported in the past 48 hours.'));
@@ -180,12 +184,34 @@ function renderX() {
 
 // ---------- the forces panel: photos, capacity figures, totals ----------
 
+// One ship or aircraft type. Closed, it shows the picture, the name and the capacity figures. Opening
+// it shows what it can do, its weapons and where the report came from. Open cards stay open when the
+// list is redrawn.
+const openCards = new Set();
+function forceCard({ key, cls, figure, name, kind, brief, more }) {
+  const d = h('details', {},
+    h('summary', {},
+      figure,
+      h('div', { class: 'fhead' },
+        h('p', { class: 'fname' }, h('b', {}, name), h('span', { class: 'kind' }, kind)),
+        h('p', { class: 'nums' }, brief),
+      ),
+    ),
+    h('div', { class: 'fmore' }, more),
+  );
+  d.open = openCards.has(key);
+  d.addEventListener('toggle', () => (d.open ? openCards.add(key) : openCards.delete(key)));
+  // The picture links to its article. A click on it should not also open the card.
+  figure.addEventListener('click', (e) => e.stopPropagation());
+  return h('li', { class: `force ${cls}` }, d);
+}
+
 const numbers = (troops, missiles, unit) =>
   h('span', { class: 'figs' },
     troops ? h('b', {}, `${num(troops)} troops`) : null,
     troops && missiles ? ' · ' : null,
     missiles ? h('b', {}, `${num(missiles)} ${unit}`) : null,
-    !troops && !missiles ? h('span', { class: 'dim' }, 'No troops or missiles carried.') : null,
+    !troops && !missiles ? h('span', { class: 'dim' }, 'No troops or missiles') : null,
   );
 
 // Aircraft get a photo of their type from Wikipedia. A plain outline stands in until it loads, and
@@ -277,16 +303,20 @@ function renderForces() {
     ...rows.map(([type, calls]) => {
       const info = AIRCRAFT[type];
       const n = calls.length;
-      return h('li', { class: 'force is-air' },
-        photo(info ? [info.wiki] : [], 'air'),
-        h('div', { class: 'ftext' },
-          h('p', { class: 'fname' }, h('b', {}, info ? info.name : type === '?' ? 'Type not broadcast' : `Type ${type}`), h('span', { class: 'kind' }, `${info ? `${info.role} · ` : ''}${n} in view`)),
+      return forceCard({
+        key: `air:${type}`,
+        cls: 'is-air',
+        figure: photo(info ? [info.wiki] : [], 'air'),
+        name: info ? info.name : type === '?' ? 'Type not broadcast' : `Type ${type}`,
+        kind: `${info ? `${info.role} · ` : ''}${n} in view`,
+        brief: [info ? numbers(info.troops * n, info.missiles * n, 'missiles') : h('span', { class: 'dim' }, 'Not counted')],
+        more: [
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'No description for this type yet, so nothing is counted for it.'),
           info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
-          info ? h('p', { class: 'nums' }, numbers(info.troops * n, info.missiles * n, 'missiles'), info.troops || info.missiles ? ` Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.` : '') : null,
+          info && (info.troops || info.missiles) ? h('p', { class: 'nums' }, `Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.`) : null,
           h('span', { class: 'src' }, `Callsigns: ${calls.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}`),
-        ),
-      );
+        ],
+      });
     }),
   );
   if (!rows.length) $('#mil-list').replaceChildren(h('li', { class: 'none' }, state.aircraft?.ok ? 'No military aircraft visible between Florida and Jamaica right now.' : 'Waiting for aircraft data.'));
