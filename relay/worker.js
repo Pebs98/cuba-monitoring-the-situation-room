@@ -26,14 +26,25 @@ const json = (body, maxAge = 15, status = 200) => new Response(typeof body === '
 let memo = { at: 0, body: '' }; // kept in memory between requests, as a second line behind Cloudflare's cache
 let pending = null;
 
+// The aircraft networks turn away requests that do not say who is asking.
+async function getJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'cuba-situation-room-relay/1.0', Accept: 'application/json' } });
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${new URL(url).hostname} answered ${res.status} with ${text.slice(0, 60).replace(/\s+/g, ' ')}`);
+  }
+}
+
 async function collect() {
   const seen = new Map();
   for (const [lat, lon] of POINTS) {
-    const j = await (await fetch(`${BASE}/lat/${lat}/lon/${lon}/dist/250`)).json();
+    const j = await getJson(`${BASE}/lat/${lat}/lon/${lon}/dist/250`);
     for (const a of j.ac || j.aircraft || []) if (a.lat != null && inBox(a, WATCH)) seen.set(a.hex, a);
     await sleep(1100); // adsb.fi asks for at most one request a second
   }
-  const mil = await (await fetch(`${BASE}/mil`)).json();
+  const mil = await getJson(`${BASE}/mil`);
   for (const a of mil.ac || mil.aircraft || []) if (a.lat != null && inBox(a, REGION)) seen.set(a.hex, { ...a, dbFlags: (a.dbFlags || 0) | 1 });
   return JSON.stringify({ now: Date.now(), ac: [...seen.values()] });
 }
@@ -49,7 +60,7 @@ async function aircraft(url, ctx) {
     memo = { at: Date.now(), body: await pending };
   } catch (e) {
     if (memo.body) return json(memo.body); // serve the last good answer
-    return json({ error: String(e) }, 0, 502);
+    return json({ error: String(e.message || e) }, 0, 502);
   }
   const res = json(memo.body);
   ctx.waitUntil(cache.put(key, res.clone()));
