@@ -70,16 +70,28 @@ export class Hub {
     this.env = env;
     this.planes = { now: 0, ac: [] };
     this.wantedAt = 0;
+    this.wantedSaved = 0;
     this.pendingX = null;
   }
 
   async fetch(request) {
     const url = new URL(request.url);
+    // Cloudflare may put this object to sleep between requests, which empties its memory.
+    // So what must outlive a nap is also written to its storage.
     if (url.pathname === '/cuba') {
-      this.wantedAt = Date.now();
-      return json({ ...this.planes, ageMs: this.planes.now ? Date.now() - this.planes.now : null }, 5);
+      const now = Date.now();
+      this.wantedAt = now;
+      if (now - this.wantedSaved > 60000) {
+        this.wantedSaved = now;
+        await this.storage.put('wantedAt', now);
+      }
+      if (!this.planes.now) this.planes = (await this.storage.get('planes')) || this.planes;
+      return json({ ...this.planes, ageMs: this.planes.now ? now - this.planes.now : null }, 5);
     }
-    if (url.pathname === '/wanted') return json({ wanted: Date.now() - this.wantedAt < WANTED_MS });
+    if (url.pathname === '/wanted') {
+      const at = this.wantedAt || (await this.storage.get('wantedAt')) || 0;
+      return json({ wanted: Date.now() - at < WANTED_MS });
+    }
     if (url.pathname === '/ingest' && request.method === 'POST') {
       const token = this.env.INGEST_TOKEN;
       if (!token) return json({ error: 'The relay has no INGEST_TOKEN secret' }, 0, 503);
@@ -87,6 +99,7 @@ export class Hub {
       const body = await request.json().catch(() => null);
       if (!body || !Array.isArray(body.ac)) return json({ error: 'Expected {"ac": [...]}' }, 0, 400);
       this.planes = { now: Date.now(), ac: body.ac.slice(0, 800) };
+      await this.storage.put('planes', this.planes);
       return json({ ok: true, count: this.planes.ac.length });
     }
     if (url.pathname === '/x') return json(await this.xPosts(), 60);

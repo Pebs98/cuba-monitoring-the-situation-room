@@ -71,7 +71,7 @@ const why = (e) => {
   const code = String(e?.cause?.code || e?.message || e);
   if (/TIMEOUT|aborted|timeout/i.test(code)) return 'timed out';
   if (/ENOTFOUND/.test(code)) return 'address not found';
-  if (/fetch failed|ECONNRESET|ECONNREFUSED/.test(code)) return 'could not connect';
+  if (/fetch failed|ECONNRESET|ECONNREFUSED|UND_ERR_SOCKET/.test(code)) return 'could not connect';
   if (/HEADERS_OVERFLOW/.test(code)) return 'reply headers too large';
   return code.slice(0, 120);
 };
