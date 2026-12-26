@@ -6,3 +6,4 @@ data/signals.json
 data/planes.json
 data/status.json
 data/history.json
+.claude/
