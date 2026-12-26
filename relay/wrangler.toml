@@ -17,6 +17,12 @@ NEWS_URL = "https://pebs98.github.io/cuba-monitoring-the-situation-room/data/new
 BRIEF_TTL_MIN = "30"
 BRIEF_DAILY_MAX = "36"
 BRIEF_TOTAL_MAX = "450"
+# The repository whose collector and live feed the timer starts. Needs the GH_TOKEN secret.
+GH_REPO = "Pebs98/cuba-monitoring-the-situation-room"
+
+# Cloudflare wakes the relay every minute. It starts the collector every 5 minutes.
+[triggers]
+crons = ["* * * * *"]
 
 [[durable_objects.bindings]]
 name = "HUB"

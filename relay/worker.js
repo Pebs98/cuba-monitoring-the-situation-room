@@ -17,6 +17,12 @@
 //                 so a refresh costs a little under one US cent. Kept for BRIEF_TTL_MIN minutes (default 30),
 //                 with at most BRIEF_DAILY_MAX a day (default 36) and BRIEF_TOTAL_MAX ever (default 450).
 //
+//   (timer)       Every minute Cloudflare wakes the relay. Every 5 minutes it starts the collector workflow
+//                 on GitHub, whose own scheduler runs hours late. When someone is watching and no aircraft
+//                 have arrived for 90 seconds, it starts the live feed workflow too. Needs the GH_TOKEN
+//                 secret (a fine-grained token with Actions read and write on this one repository) and
+//                 GH_REPO. GET /health shows when it last ran and what GitHub answered.
+//
 // If ALLOWED_ORIGIN is set, only requests from that site count as someone watching or may start a
 // paid refresh. A determined outsider can fake that, which is why the total cap exists.
 
@@ -173,6 +179,20 @@ async function askBrief(env, pack, lastModel) {
   throw new Error(err);
 }
 
+// Ask GitHub to start a workflow. Returns the HTTP status (204 means started).
+async function startWorkflow(env, file) {
+  try {
+    const res = await fetch(`https://api.github.com/repos/${env.GH_REPO}/actions/workflows/${file}/dispatches`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'cuba-situation-room-relay/1.0', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ref: 'main' }),
+    });
+    return res.status;
+  } catch {
+    return 0;
+  }
+}
+
 export class Hub {
   constructor(state, env) {
     this.storage = state.storage;
@@ -214,7 +234,12 @@ export class Hub {
     }
     if (url.pathname === '/x') return json(await this.xPosts(fromSite(request, this.env)), 60);
     if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
-    return new Response('Use /cuba, /wanted, /x or /brief', { status: 404 });
+    if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
+    if (url.pathname === '/health') {
+      const t = (await this.storage.get('trig')) || {};
+      return json({ timer: this.env.GH_TOKEN && this.env.GH_REPO ? 'on' : 'off', collectStarted: t.collect || null, collectAnswer: t.collectAnswer ?? null, liveStarted: t.live || null, liveAnswer: t.liveAnswer ?? null, lastTick: t.tick || null });
+    }
+    return new Response('Use /cuba, /wanted, /x, /brief or /health', { status: 404 });
   }
 
   async xPosts(mayRefresh) {
@@ -250,6 +275,30 @@ export class Hub {
       }
     })().finally(() => { this.pendingX = null; });
     return this.pendingX;
+  }
+
+  // Called once a minute by Cloudflare's timer.
+  async tick() {
+    const env = this.env;
+    const now = Date.now();
+    const t = (await this.storage.get('trig')) || {};
+    t.tick = now;
+    if (env.GH_TOKEN && env.GH_REPO) {
+      if (now - (t.collect || 0) >= 4.5 * 60000) {
+        t.collect = now;
+        t.collectAnswer = await startWorkflow(env, 'collect.yml');
+      }
+      const wantedAt = this.wantedAt || (await this.storage.get('wantedAt')) || 0;
+      if (!this.planes.now) this.planes = (await this.storage.get('planes')) || this.planes;
+      const watching = now - wantedAt < WANTED_MS;
+      const feedSilent = now - this.planes.now > 90000;
+      if (watching && feedSilent && now - (t.live || 0) >= 3 * 60000) {
+        t.live = now;
+        t.liveAnswer = await startWorkflow(env, 'live.yml');
+      }
+    }
+    await this.storage.put('trig', t);
+    return { ok: true };
   }
 
   async brief(mayRefresh) {
@@ -293,6 +342,11 @@ export class Hub {
 
 export default {
   fetch(request, env) {
+    // The timer's own path is not for visitors.
+    if (new URL(request.url).pathname === '/tick') return new Response('Not found', { status: 404 });
     return env.HUB.get(env.HUB.idFromName('main')).fetch(request);
+  },
+  scheduled(event, env, ctx) {
+    ctx.waitUntil(env.HUB.get(env.HUB.idFromName('main')).fetch(new Request('https://relay.internal/tick', { method: 'POST' })));
   },
 };

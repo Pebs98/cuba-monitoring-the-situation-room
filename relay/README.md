@@ -7,6 +7,8 @@ A small Cloudflare Worker (the free plan is enough) that gives the page two thin
 
 - **The situation brief**, a short AI summary plus up to three recent events that three or more separate outlets (or an official source) reported. Grok writes it from the headlines the collector already gathered, with no search, so a refresh costs a little under one US cent. It is written only when someone has the page open and kept for 30 minutes.
 
+- **The timer.** GitHub runs 5-minute schedules hours late, so Cloudflare wakes the relay every minute. Every 5 minutes it starts the collector on GitHub, and when someone is watching and no aircraft have arrived for 90 seconds it starts the live feed. This needs a third secret, `GH_TOKEN`: a fine-grained GitHub token limited to this repository, with Actions set to read and write. `GET /health` shows when the timer last ran and what GitHub answered (204 means started).
+
 ## Set up
 
 From a terminal in this folder, with a free Cloudflare account:
@@ -19,7 +21,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Two secrets, each stored encrypted at Cloudflare. Neither goes in this repository or in the page:
+Three secrets, each stored encrypted at Cloudflare. Neither goes in this repository or in the page:
 
 ```bash
 npx wrangler secret put INGEST_TOKEN
@@ -27,6 +29,10 @@ npx wrangler secret put INGEST_TOKEN
 
 ```bash
 npx wrangler secret put XAI_API_KEY
+```
+
+```bash
+npx wrangler secret put GH_TOKEN
 ```
 
 `INGEST_TOKEN` is any long random text. Save the same value as a repository secret named `INGEST_TOKEN` on GitHub (Settings, Secrets and variables, Actions), so the workflow may push aircraft. `XAI_API_KEY` is the Grok key from https://console.x.ai.

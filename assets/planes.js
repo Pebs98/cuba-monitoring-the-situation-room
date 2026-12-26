@@ -283,7 +283,7 @@ export function initPlanes({ onStats }) {
       : hasSnap
         ? LIVE
           ? live.error === 'starting' || !live.error
-            ? `Aircraft snapshot ${snapMin} min old. Live positions start with the next collector run and continue while this page stays open.`
+            ? `Aircraft snapshot ${snapMin} min old. Live positions start within a minute or two and continue while this page stays open.`
             : `Aircraft snapshot ${snapMin} min old. The live relay is not answering (${live.error}).`
           : `Aircraft snapshot ${snapMin} min old.`
         : snap.fetched

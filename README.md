@@ -15,7 +15,7 @@ Nothing on the page is checked by a person.
 
 - `index.html`, `assets/`, `vendor/` are the page. It shows the collector's last aircraft snapshot, and live positions once the relay's feed is running.
 - `scripts/collect.mjs` reads every source in `scripts/sources.mjs` and writes `data/*.json`. It needs Node 20 or newer and has no dependencies.
-- `.github/workflows/collect.yml` runs the collector every 5 minutes (GitHub often runs schedules late) and publishes the result to GitHub Pages.
+- `.github/workflows/collect.yml` runs the collector and publishes the result to GitHub Pages. GitHub's own 5-minute schedule arrives hours late, so the relay's timer starts this workflow every 5 minutes.
 
 ## Set up on GitHub
 
