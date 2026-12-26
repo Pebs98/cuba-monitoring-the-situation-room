@@ -1,10 +1,10 @@
 name: Collect and deploy
 
-# Every 10 minutes: read all sources, then publish the site with fresh data to GitHub Pages.
-# GitHub runs schedules on a best-effort basis, so real gaps are often 10 to 30 minutes.
+# Every 5 minutes: read all sources, then publish the site with fresh data to GitHub Pages.
+# GitHub runs schedules on a best-effort basis, so real gaps are often 5 to 20 minutes.
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    - cron: '*/5 * * * *'
   push:
     branches: [main]
   workflow_dispatch:

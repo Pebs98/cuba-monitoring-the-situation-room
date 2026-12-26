@@ -68,6 +68,15 @@ export function plain(html = '') {
   return decodeEntities(s).replace(/\s+/g, ' ').trim();
 }
 
+const why = (e) => {
+  const code = String(e?.cause?.code || e?.message || e);
+  if (/TIMEOUT|aborted|timeout/i.test(code)) return 'timed out';
+  if (/ENOTFOUND/.test(code)) return 'address not found';
+  if (/fetch failed|ECONNRESET|ECONNREFUSED/.test(code)) return 'could not connect';
+  if (/HEADERS_OVERFLOW/.test(code)) return 'reply headers too large';
+  return code.slice(0, 120);
+};
+
 const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : s);
 
 function tag(block, name) {
@@ -241,7 +250,7 @@ async function collectNews(prevStatus) {
         const items = await readSource(src);
         return { src, items, ms: Date.now() - t0 };
       } catch (e) {
-        return { src, error: String(e.cause?.code || e.message || e).slice(0, 120), ms: Date.now() - t0 };
+        return { src, error: why(e), ms: Date.now() - t0 };
       }
     }),
   );
@@ -257,7 +266,8 @@ async function collectNews(prevStatus) {
       if (!raw.title || !raw.url) continue;
       const text = `${raw.title} ${raw.summary}`;
       if (src.filter && !aboutCuba(text)) continue;
-      if ((src.kind === 'bluesky' || src.kind === 'mastodon') && !aboutCuba(text)) continue;
+      // Open social search is noisy: keep posts that mention Cuba and say something.
+      if ((src.kind === 'bluesky' || src.kind === 'mastodon') && (!aboutCuba(text) || raw.title.length < 80 || /^(https?:\/\/|www\.)/i.test(raw.title))) continue;
       const ts = raw.ts && raw.ts <= now + 3600e3 ? raw.ts : now;
       if (now - ts > (src.keepDays ? src.keepDays * 24 : KEEP_HOURS) * 3600e3) continue;
       const id = norm(raw.title).slice(0, 90);
@@ -474,7 +484,7 @@ async function collectSignals(prevStatus) {
       } catch (e) {
         // Keep the last good reading, marked with its own timestamp, so a blip does not blank the panel.
         out[key] = previous[key]?.at ? { ...previous[key], ok: false } : { ok: false };
-        status.push({ id: `sig-${key}`, name: SIGNAL_NAMES[key], group: 'signal', ok: false, count: 0, ms: Date.now() - t0, error: String(e.cause?.code || e.message || e).slice(0, 120), lastOk: prev?.lastOk || null });
+        status.push({ id: `sig-${key}`, name: SIGNAL_NAMES[key], group: 'signal', ok: false, count: 0, ms: Date.now() - t0, error: why(e), lastOk: prev?.lastOk || null });
       }
     }),
   );
@@ -515,7 +525,7 @@ async function collectPlanes(prevStatus) {
         status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: true, count: ac.length, ms: Date.now() - t0, error: '', lastOk: new Date(now).toISOString() }],
       };
     } catch (e) {
-      var lastErr = String(e.cause?.code || e.message || e).slice(0, 120);
+      var lastErr = why(e);
     }
   }
   return {

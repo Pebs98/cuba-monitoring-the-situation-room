@@ -192,14 +192,14 @@ function renderSignals() {
   $('#net-what').textContent = !net || net === bgp
     ? 'Network routes to Cuba visible worldwide, as a share of the 7-day median. A sharp drop means the island is going offline.'
     : 'Cuban networks answering probes, as a share of the 7-day median. A sharp drop means the island is going offline.';
-  lineChart($('#net-chart'), net?.points, { fmt: (v) => `${Math.round(v)}%`, label: 'Internet connectivity in Cuba over 7 days' });
+  lineChart($('#net-chart'), net?.points, { fmt: (v) => `${Math.round(v)}%`, zero: true, label: 'Internet connectivity in Cuba over 7 days' });
 
   $('#att-note').textContent = stamped(s.attention);
   lineChart($('#att-chart'), s.attention?.points, { fmt: (v) => `${v.toFixed(2)}%`, zero: true, label: 'Share of world online news mentioning Cuba over 7 days' });
 
   $('#mkt-note').textContent = stamped(s.markets);
   $('#mkt-list').replaceChildren(
-    ...(s.markets?.items || []).map((m) =>
+    ...(s.markets?.items || []).slice(0, 6).map((m) =>
       h('li', {},
         h('div', { class: 'q' }, link(m.url, m.question)),
         h('div', { class: 'meter', role: 'img', 'aria-label': `${m.prob}% yes` }, h('i', { style: `width:${Math.max(1, m.prob)}%` })),

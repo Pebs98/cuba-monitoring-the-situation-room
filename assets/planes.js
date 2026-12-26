@@ -51,7 +51,7 @@ const inBox = (a, b) => a.lat >= b.s && a.lat <= b.n && a.lon >= b.w && a.lon <=
 // directly. So the page combines two things:
 //   live:     OpenSky Network, called from the browser (positions only), or your own relay if
 //             PLANE_RELAY is set in config.js (full data, see relay/README.md);
-//   snapshot: data/planes.json, written by the collector every 10 minutes or so, which carries
+//   snapshot: data/planes.json, written by the collector every 5 to 20 minutes, which carries
 //             aircraft type, registration and the military flag.
 
 function fromReadsb(a, at, forceMil) {

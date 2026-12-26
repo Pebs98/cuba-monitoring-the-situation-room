@@ -15,7 +15,7 @@ Nothing on the page is checked by a person. A keyword match or a rumor is a prom
 
 - `index.html`, `assets/`, `vendor/` are the page. The browser fetches aircraft directly, every 20 seconds, from adsb.lol, then airplanes.live, then OpenSky, then the collector's last snapshot.
 - `scripts/collect.mjs` reads every source in `scripts/sources.mjs` and writes `data/*.json`. It needs Node 20 or newer and has no dependencies.
-- `.github/workflows/collect.yml` runs the collector every 10 minutes and publishes the result to GitHub Pages.
+- `.github/workflows/collect.yml` runs the collector every 5 minutes (GitHub often runs schedules late) and publishes the result to GitHub Pages.
 
 ## Set up on GitHub
 
