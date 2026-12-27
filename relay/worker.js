@@ -336,6 +336,11 @@ export class Hub {
       try {
         const fresh = { ...(await askGrok(env, cached.model)), v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
         fresh.ships = mergeShipReports(cached.ships, fresh.ships, now);
+        // The search sometimes comes back with nothing for a section that had posts an hour ago. Those
+        // posts are kept while they are still inside the section's own time window.
+        for (const [key, hours] of [['outlets', 24], ['officials', 24], ['viral', 10]]) {
+          if (!fresh[key].length) fresh[key] = (cached[key] || []).filter((p) => now - Date.parse(p.ts) < hours * 3600e3);
+        }
         await this.storage.put('x', fresh);
         return fresh;
       } catch (e) {
