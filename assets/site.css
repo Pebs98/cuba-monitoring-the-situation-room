@@ -292,6 +292,8 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .state.is-alarm { color: var(--alarm); }
 .state.is-alarm::before { background: var(--alarm); }
 .state.is-unknown::before { background: none; border: 1px solid #777; }
+.state.is-counting { color: var(--soft); }
+.state.is-counting::before { background: none; border: 1px solid var(--soft); }
 .iline { grid-column: 1 / -1; grid-row: 3; color: var(--soft); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ind[open] .iline { -webkit-line-clamp: unset; }
 .ibody { padding: 0 0 16px; display: flex; flex-direction: column; gap: 10px; }

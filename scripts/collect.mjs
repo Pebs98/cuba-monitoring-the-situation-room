@@ -883,7 +883,10 @@ function collectCubaFlights(planes) {
     const american = (f) => f.airline === 'American Airlines';
     return { d, runs: kept.runs[d], american: of.filter((f) => f.dir === 'to' && american(f)).length, other: of.filter((f) => f.dir === 'to' && !american(f)).length, out: of.filter((f) => f.dir === 'from').length };
   });
-  return { since: kept.since, today: havanaDay(now), active, days, flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 40) };
+  // How many US airline aircraft are being followed now, and how low the lowest is: proof the watch is running.
+  const followed = Object.values(kept.tracks).filter((t) => now - t.last < 10 * 60000);
+  const watching = { n: followed.length, lowest: followed.length ? Math.min(...followed.map((t) => t.alt)) : null };
+  return { since: kept.since, today: havanaDay(now), watching, active, days, flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 40) };
 }
 
 // Only the last seven days are compared with (see baseline in watch.js), so only those are published.

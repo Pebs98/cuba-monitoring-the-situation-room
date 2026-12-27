@@ -506,11 +506,15 @@ function signFlights(cf, now) {
   const r = cubaFlightsReading(cf, now);
   if (!r) return t;
   const inbound = r.inAir.filter((x) => x.dir === 'to');
-  t.state = r.stopped ? 'changed' : r.last || inbound.length ? 'normal' : 'unknown';
+  t.state = r.stopped ? 'changed' : r.last || inbound.length ? 'normal' : 'counting';
   t.big = inbound.length
     ? `${inbound[0].call} is heading into ${inbound[0].airport} now`
-    : r.last ? `Last flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : 'No flight seen heading in yet';
-  t.sub = `Today: ${plural(r.today.american, 'American Airlines flight')} in, ${r.today.other} by other US airlines, ${r.today.out} out.${r.stopped ? ' None for 24 hours.' : ''}`;
+    : r.last ? `Last flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`;
+  const w = cf.watching;
+  const overhead = w?.n ? ` ${plural(w.n, 'US airline aircraft', 'US airline aircraft')} near Cuba right now${inbound.length ? '' : w.lowest >= 24000 ? ', all passing over at cruising height' : ''}.` : ' No US airline aircraft near Cuba right now.';
+  t.sub = r.last || inbound.length
+    ? `Today: ${plural(r.today.american, 'American Airlines flight')} in, ${r.today.other} by other US airlines, ${r.today.out} out.${r.stopped ? ' None for 24 hours.' : ''}`
+    : `The watch is running.${overhead} Flights to Havana and other Cuban airports will be listed as they come in.`;
   const box = h('div', { class: 'chart' });
   const full = cf.days.filter((d) => d.d !== cf.today && d.runs >= 200).length;
   t.detail = [
@@ -596,7 +600,7 @@ function signFleet(fleet, now) {
 }
 
 const openSigns = new Set();
-const SIGN_STATE = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No reading' };
+const SIGN_STATE = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No reading', counting: 'Counting' };
 let signsSig = '';
 function renderSigns() {
   const sg = state.signals || {};
