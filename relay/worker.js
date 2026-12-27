@@ -50,6 +50,7 @@ async function askAnalysts(env, lastModel) {
     'For each account, give its 3 most recent posts from the last 72 hours that it wrote itself: original posts, threads and quote posts with its own comment. ' +
     'Prefer posts about Cuba (the United States and Cuba, military activity around Cuba, events inside Cuba), and fill up with its other recent posts only if it has fewer than 3 about Cuba. ' +
     `Leave out plain reposts of other accounts. Newest first. Each post has this shape: ${post}\n` +
+    'For every post that is not in English, text_en is required: a faithful English translation of the whole post. ' +
     'Return ONLY a JSON object {"analysts": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
   const models = env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))];
   let err = 'no model tried';
@@ -72,7 +73,7 @@ async function askAnalysts(env, lastModel) {
       if (!m) throw new Error('Grok did not return the analysts');
       const mine = (p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text);
       const all = posts(JSON.parse(m[0]).analysts, 12);
-      return { analysts: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 6), seen: all.length, usage: j.usage || null };
+      return { analysts: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 9), seen: all.length, usage: j.usage || null };
     }
   }
   throw new Error(err);
@@ -89,9 +90,9 @@ const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WS
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
 const X_VERSION = 6;
 // The analysts' store has its own number, so changing their search does not force a main refresh.
-const A_VERSION = 1;
+const A_VERSION = 2;
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
-const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca'];
+const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca', 'Darkfibr3'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
 
 // Each refresh finds a different handful of posts, so a ship reported an hour ago can be missing from
@@ -383,7 +384,7 @@ export class Hub {
         const got = await askAnalysts(env, null);
         // Posts found earlier stay for three days, so one empty answer does not blank the row.
         const byUrl = new Map([...(cached.analysts || []), ...got.analysts].filter((p) => now - Date.parse(p.ts) < 72 * 3600e3 && !/^RT @/i.test(p.text)).map((p) => [p.url, p]));
-        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, analysts: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 8) };
+        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, analysts: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 12) };
         await this.storage.put('xa', fresh);
         return fresh;
       } catch (e) {
