@@ -106,7 +106,46 @@ function renderStatus(r) {
 const compact = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '')}K` : String(n));
 
 // A picture of the account when the avatar service has one, and its initials when it does not.
+// A mark for each large outlet, shown when its picture does not load: [letters, background, text colour].
+const BRAND = {
+  reuters: ['R', '#ff8000', '#fff'], ap: ['AP', '#fff', '#111'], bbcworld: ['BBC', '#fff', '#000'], wsj: ['WSJ', '#fff', '#000'], business: ['B', '#1a1a1a', '#fff'],
+  nbcnews: ['NBC', '#20203c', '#fff'], cbsnews: ['CBS', '#fff', '#000'], abc: ['abc', '#111', '#fff'], washingtonpost: ['WP', '#fff', '#000'],
+  miamiherald: ['MH', '#0b3d6b', '#fff'], axios: ['AX', '#fff', '#000'], politico: ['P', '#dc0228', '#fff'],
+};
+
+// Posts arrive with their links written out in full, which fills a card with tracking codes. The link
+// becomes a short chip naming the site, and text that was cut off mid-word ends at the last whole word.
+function tidyPost(text) {
+  const raw = String(text || '');
+  const urls = raw.match(/https?:\/\/\S+/g) || [];
+  let body = raw.replace(/https?:\/\/\S*/g, ' ').replace(/\s+/g, ' ').replace(/\s+([.,!?])/g, '$1').trim();
+  const cut = raw.length >= 316; // the relay keeps the first 320 characters
+  const last = urls[urls.length - 1];
+  const cutInLink = cut && last && raw.endsWith(last);
+  if (cut && !cutInLink && !/[.!?…"”']$/.test(body)) body = `${body.replace(/\s+\S*$/, '')}…`;
+  let link = null;
+  if (urls[0]) {
+    try {
+      const u = new URL(urls[0].replace(/[).,]+$/, ''));
+      // A link cut off in its tracking codes still works without them. One cut off before that does not.
+      const whole = !(cutInLink && urls[0] === last);
+      const href = whole ? u.href : urls[0].includes('?') ? u.origin + u.pathname : null;
+      if (href && !/^(x|twitter|t)\.co(m)?$/.test(u.hostname.replace(/^www\./, ''))) link = { host: u.hostname.replace(/^www\./, ''), url: href };
+    } catch { /* not a usable link */ }
+  }
+  return { body, link };
+}
+
 function avatar(handle, name, outlet) {
+  const brand = !outlet && BRAND[handle.toLowerCase()];
+  if (brand) {
+    const box = h('span', { class: 'avatar brand-other', 'aria-hidden': 'true', style: `background:${brand[1]};color:${brand[2]}` }, brand[0]);
+    const img = h('img', { src: `https://unavatar.io/x/${encodeURIComponent(handle)}?fallback=false`, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
+    img.addEventListener('load', () => box.classList.add('has-img'));
+    img.addEventListener('error', () => img.remove());
+    box.append(img);
+    return box;
+  }
   const box = h('span', { class: `avatar${outlet ? ` brand-${outlet.cls}` : ''}`, 'aria-hidden': 'true' }, outlet ? outlet.mark : (name || handle).replace(/[^\p{L}\p{N} ]/gu, '').split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '@');
   const img = h('img', { src: `https://unavatar.io/x/${encodeURIComponent(handle)}?fallback=false`, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' });
   img.addEventListener('load', () => box.classList.add('has-img'));
@@ -117,6 +156,7 @@ function avatar(handle, name, outlet) {
 
 function tweet(p, { outlet = null, big = false } = {}) {
   const translated = !!p.text_en;
+  const shown = tidyPost(translated ? p.text_en : p.text);
   const stats = [p.reposts != null && `${compact(p.reposts)} reposts`, p.likes != null && `${compact(p.likes)} likes`, p.views != null && `${compact(p.views)} views`].filter(Boolean);
   return h('article', { class: `tweet glass${big ? ' is-big' : ''}` },
     h('header', {},
@@ -124,9 +164,10 @@ function tweet(p, { outlet = null, big = false } = {}) {
       h('div', { class: 'who' }, h('b', {}, outlet ? outlet.name : p.name || p.handle), h('span', {}, `@${p.handle}`)),
       h('a', { class: 'xlink', href: p.url, target: '_blank', rel: 'noopener noreferrer', title: 'Open this post on X' }, h('span', { 'aria-hidden': 'true' }, '𝕏'), h('span', { class: 'sr' }, 'Open this post on X')),
     ),
-    h('p', { class: 'text' }, translated ? p.text_en : p.text),
+    h('p', { class: 'text' }, shown.body),
+    shown.link ? h('a', { class: 'tlink', href: shown.link.url, target: '_blank', rel: 'noopener noreferrer' }, shown.link.host) : null,
     translated
-      ? h('details', { class: 'orig' }, h('summary', {}, `Translated from ${LANG[p.lang] || 'the original language'} by AI. Show original`), h('p', { lang: p.lang }, p.text))
+      ? h('details', { class: 'orig' }, h('summary', {}, `Translated from ${LANG[p.lang] || 'the original language'} by AI. Show original`), h('p', { lang: p.lang }, tidyPost(p.text).body))
       : null,
     h('footer', {}, h('time', { datetime: p.ts, title: havanaTime(p.ts) }, since(p.ts)), stats.length ? ` · ${stats.join(' · ')}` : ''),
   );
