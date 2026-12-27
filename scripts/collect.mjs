@@ -850,9 +850,10 @@ function judgeCubaFlight(t) {
     const to = t.lowAt - t.first > t.last - t.lowAt;
     return { dir: to ? 'to' : 'from', airport: ap.name, at: to ? t.last : t.first };
   }
-  if (t.hiAlt <= 28500 && t.lowAlt >= 12000 && t.southLat >= 23.3 && t.minLon >= -83.6 && t.maxLon <= -80.8 && t.closest <= 115) {
+  if (t.hiAlt <= 28500 && t.lowAlt >= 12000 && t.southLat >= 23.3 && t.minLon >= -83.6 && t.maxLon <= -80.0 && t.closest <= 115) {
     const to = Math.abs(t.lat - t.lat0) >= 0.1 ? t.lat < t.lat0 : t.track >= 135 && t.track <= 315;
-    return { dir: to ? 'to' : 'from', airport: t.southLon <= -81.8 ? 'Havana' : nearestCubaAirport(t.southLat, t.southLon).name, at: to ? t.last : t.first };
+    // Flights leaving Havana pass nearer Varadero's longitude, so Varadero is only named when it is clearly the closer.
+    return { dir: to ? 'to' : 'from', airport: (t.closestVar ?? 9999) < t.closest - 25 ? 'Varadero' : 'Havana', at: to ? t.last : t.first };
   }
   return null;
 }
@@ -901,6 +902,7 @@ function collectCubaFlights(planes) {
       t.minLon = Math.min(t.minLon, a.lon);
       t.maxLon = Math.max(t.maxLon, a.lon);
       t.closest = Math.min(t.closest, distNm(a.lat, a.lon, 22.989, -82.409));
+      t.closestVar = Math.min(t.closestVar ?? 9999, distNm(a.lat, a.lon, 23.034, -81.435));
       if (a.lat < t.southLat) Object.assign(t, { southLat: a.lat, southLon: a.lon });
       if (t.lowAlt == null || alt < t.lowAlt) Object.assign(t, { lowAlt: alt, lowLat: a.lat, lowLon: a.lon, lowAt: now });
     }
