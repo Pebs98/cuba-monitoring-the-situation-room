@@ -12,6 +12,20 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="assets/site.css">
+<script>
+// The reader's language, set before the page is drawn: ?lang=es in the address, or the choice remembered
+// from the switch in the masthead. In Spanish the page stays hidden until assets/i18n.js has put the
+// Spanish text in, or for three seconds at most.
+(function (root) {
+  try {
+    var asked = new URLSearchParams(location.search).get('lang');
+    if ((asked === 'es' || asked === 'en' ? asked : localStorage.getItem('lang')) !== 'es') return;
+    root.lang = 'es';
+    root.classList.add('i18n-wait');
+    setTimeout(function () { root.classList.remove('i18n-wait'); }, 3000);
+  } catch (e) { /* storage is blocked: the page opens in English */ }
+})(document.documentElement);
+</script>
 </head>
 <body>
 
@@ -29,6 +43,10 @@
     <a href="#timeline">Timeline</a>
     <a href="method.html">Sources and method</a>
   </nav>
+  <p class="lang" role="group" aria-label="Language / Idioma">
+    <a href="?lang=en" hreflang="en" lang="en">English</a>
+    <a href="?lang=es" hreflang="es" lang="es">Español</a>
+  </p>
 </header>
 
 <p id="stale" class="stale glass" hidden></p>
@@ -158,6 +176,7 @@
 <script type="module" src="assets/app.js"></script>
 <!-- What app.js imports, named here so that the browser asks for all of it at once and not one level at a time.
      These lines come after the script because the published page puts its import map right before it. -->
+<link rel="modulepreload" href="assets/i18n.js">
 <link rel="modulepreload" href="assets/util.js">
 <link rel="modulepreload" href="assets/phone.js">
 <link rel="modulepreload" href="assets/chart.js">

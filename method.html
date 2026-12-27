@@ -11,6 +11,20 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/site.css">
+<script>
+// The reader's language, set before the page is drawn: ?lang=es in the address, or the choice remembered
+// from the switch in the masthead. In Spanish the page stays hidden until assets/i18n.js has put the
+// Spanish text in, or for three seconds at most.
+(function (root) {
+  try {
+    var asked = new URLSearchParams(location.search).get('lang');
+    if ((asked === 'es' || asked === 'en' ? asked : localStorage.getItem('lang')) !== 'es') return;
+    root.lang = 'es';
+    root.classList.add('i18n-wait');
+    setTimeout(function () { root.classList.remove('i18n-wait'); }, 3000);
+  } catch (e) { /* storage is blocked: the page opens in English */ }
+})(document.documentElement);
+</script>
 </head>
 <body class="doc">
 
@@ -18,6 +32,10 @@
   <a class="name" href="./">Cuba attack watch</a>
   <p class="tag">Sources and method</p>
   <nav class="meta" aria-label="Page"><a href="./">Back to the watch</a></nav>
+  <p class="lang" role="group" aria-label="Language / Idioma">
+    <a href="?lang=en" hreflang="en" lang="en">English</a>
+    <a href="?lang=es" hreflang="es" lang="es">Español</a>
+  </p>
 </header>
 
 <main class="prose">

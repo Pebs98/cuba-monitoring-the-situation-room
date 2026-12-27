@@ -1,11 +1,12 @@
 // One-series line chart in plain SVG: hairline grid, 2px line, light area wash,
 // ringed end dot with its value, and a crosshair tooltip.
 import { h } from './util.js';
+import { LOCALE, tr, trf } from './i18n.js';
 
-const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
-const stamp = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
-const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
+const day = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
+const stamp = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const hour = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
+const month = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
 
 function niceTicks(min, max, count = 3) {
   const span = max - min || 1;
@@ -24,7 +25,7 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     const H = height;
     const m = { t: 10, r: 56, b: 20, l: 46 };
     if (!points || points.length < 2) {
-      box.replaceChildren(h('p', { class: 'empty' }, 'No data yet.'));
+      box.replaceChildren(h('p', { class: 'empty' }, tr('No data yet.')));
       return;
     }
     const xs = points.map((p) => p[0]);
@@ -43,7 +44,7 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     const last = points[points.length - 1];
 
     const S = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
-    const svg = S('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': `${label}. Latest ${fmt(last[1])}, low ${fmt(Math.min(...ys))}, high ${fmt(Math.max(...ys))}.` });
+    const svg = S('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: 'img', 'aria-label': trf('chartSummary', `${label}. Latest ${fmt(last[1])}, low ${fmt(Math.min(...ys))}, high ${fmt(Math.max(...ys))}.`, label, fmt(last[1]), fmt(Math.min(...ys)), fmt(Math.max(...ys))) });
 
     for (const t of ticks) {
       svg.append(S('line', { class: 'grid', x1: m.l, x2: W - m.r, y1: Y(t), y2: Y(t) }));
@@ -98,7 +99,7 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
       dot.setAttribute('cy', Y(best[1]));
       dot.setAttribute('visibility', 'visible');
       tip.hidden = false;
-      tip.replaceChildren(h('b', {}, fmt(best[1])), h('span', {}, `${stamp.format(new Date(best[0]))} Havana time`));
+      tip.replaceChildren(h('b', {}, fmt(best[1])), h('span', {}, trf('havanaTime', `${stamp.format(new Date(best[0]))} Havana time`, stamp.format(new Date(best[0])))));
       const half = tip.offsetWidth / 2; // keep the whole label inside the chart
       tip.style.left = `${Math.min(Math.max(cx, half), W - half)}px`;
     };
@@ -143,7 +144,7 @@ export function sparkline(points, { fmt = (v) => String(v), label = '' } = {}) {
   const Y = (v) => (hi === lo ? H / 2 : pad + (1 - (v - lo) / (hi - lo)) * (H - pad * 2));
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join('');
   const last = points[points.length - 1];
-  const text = `${label} Low ${fmt(lo)}, high ${fmt(hi)}, now ${fmt(last[1])}.`;
+  const text = trf('sparkSummary', `${label} Low ${fmt(lo)}, high ${fmt(hi)}, now ${fmt(last[1])}.`, label, fmt(lo), fmt(hi), fmt(last[1]));
   const S = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
   return S('svg', { class: 'spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': text },
     S('title', {}, text),
@@ -155,7 +156,7 @@ export function sparkline(points, { fmt = (v) => String(v), label = '' } = {}) {
 
 // Stacked daily bars. days: [{ d: 'YYYY-MM-DD', <key>: n, ... }], series: [{ key, name, color }].
 // Missing days are drawn as gaps, so the axis stays honest about what was not counted.
-export function barChart(box, days, series, { height = 150, slots = 30, label = '', unit = 'aircraft' } = {}) {
+export function barChart(box, days, series, { height = 150, slots = 30, label = '', unit = tr('aircraft') } = {}) {
   const sv = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
   const draw = () => {
     const W = Math.max(240, box.clientWidth);
@@ -197,7 +198,7 @@ export function barChart(box, days, series, { height = 150, slots = 30, label = 
       const hit = sv('rect', { x: m.l + i * step, y: m.t, width: step, height: H - m.t - m.b, fill: 'transparent' });
       const show = () => {
         tip.hidden = false;
-        tip.replaceChildren(h('b', {}, d ? `${total(d)} ${unit}` : 'not counted'), h('span', {}, ` ${day.format(new Date(`${c}T12:00:00Z`))}${d ? `: ${series.map((sr) => `${d[sr.key] || 0} ${sr.name.toLowerCase()}`).join(', ')}` : ''}`));
+        tip.replaceChildren(h('b', {}, d ? `${total(d)} ${unit}` : tr('not counted')), h('span', {}, trf('barTip', ` ${day.format(new Date(`${c}T12:00:00Z`))}${d ? `: ${series.map((sr) => `${d[sr.key] || 0} ${sr.name.toLowerCase()}`).join(', ')}` : ''}`, day.format(new Date(`${c}T12:00:00Z`)), d ? series.map((sr) => [sr.name, d[sr.key] || 0]) : null)));
         const half = tip.offsetWidth / 2;
         tip.style.left = `${Math.min(Math.max(x + bw / 2, half), W - half)}px`;
       };

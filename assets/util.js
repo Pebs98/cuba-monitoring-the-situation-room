@@ -1,4 +1,5 @@
 // Small shared helpers. No framework.
+import { tr, trf, LOCALE } from './i18n.js';
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
@@ -44,17 +45,20 @@ export async function getJson(url, { timeout = 15000, cache = 'no-store' } = {})
 // "now", "4 min", "3 h", "2 d"
 export function ago(ts, now = Date.now()) {
   const s = Math.max(0, (now - new Date(ts).getTime()) / 1000);
-  if (s < 45) return 'now';
+  if (s < 45) return tr('now');
   if (s < 3600) return `${Math.round(s / 60)} min`;
   if (s < 86400) return `${Math.round(s / 3600)} h`;
   return `${Math.round(s / 86400)} d`;
 }
 
 // "just now", "4 min ago"
-export const since = (ts) => (ago(ts) === 'now' ? 'just now' : `${ago(ts)} ago`);
+export function since(ts) {
+  const age = ago(ts);
+  return age === tr('now') ? tr('just now') : trf('ago', `${age} ago`, age);
+}
 
-const havana = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-export const havanaTime = (ts) => `${havana.format(new Date(ts))} Havana time`;
+const havana = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+export const havanaTime = (ts) => trf('havanaTime', `${havana.format(new Date(ts))} Havana time`, havana.format(new Date(ts)));
 
 const R_NM = 3440.065; // Earth radius in nautical miles
 const rad = (d) => (d * Math.PI) / 180;
@@ -71,7 +75,10 @@ export function bearing(lat1, lon1, lat2, lon2) {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
-export const compass = (deg) => ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+export function compass(deg) {
+  const point = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
+  return trf('compass', point, point);
+}
 
 // Move a point along a heading: speed in knots, time in seconds.
 export function project(lat, lon, trackDeg, gsKt, seconds) {
@@ -93,7 +100,7 @@ export function pointInRing(lat, lon, ring) {
 
 const numberFormats = []; // by digits after the point
 export function num(n, digits = 0) {
-  if (n == null || Number.isNaN(n)) return 'n/a';
+  if (n == null || Number.isNaN(n)) return tr('n/a');
   numberFormats[digits] ||= new Intl.NumberFormat('en-US', { maximumFractionDigits: digits });
   return numberFormats[digits].format(Number(n));
 }

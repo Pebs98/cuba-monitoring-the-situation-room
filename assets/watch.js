@@ -1,13 +1,15 @@
 // The rules behind the page. Pure functions: the same inputs always give the same status.
 // Everything here is published in plain words on the method page. Change both together.
+// The sentences are written in English here. In Spanish, i18n.js swaps each for its Spanish form.
 
 import { roleKind } from './aircraft.js';
+import { ES, tr, trf, asWritten, inEnglish, headline } from './i18n.js';
 
 export const LEVELS = [
-  { id: 'quiet', name: 'Quiet', rule: 'No indicator at alarm level and fewer than three changed.' },
-  { id: 'elevated', name: 'Elevated', rule: 'One indicator at alarm level, or three or more changed.' },
-  { id: 'imminent', name: 'Signs of imminent action', rule: 'Two or more indicators at alarm level.' },
-  { id: 'underway', name: 'Attack reported under way', rule: 'Three or more separate outlets, or an official source, report strikes, bombing or a landing in progress.' },
+  { id: 'quiet', name: tr('Quiet'), rule: tr('No indicator at alarm level and fewer than three changed.') },
+  { id: 'elevated', name: tr('Elevated'), rule: tr('One indicator at alarm level, or three or more changed.') },
+  { id: 'imminent', name: tr('Signs of imminent action'), rule: tr('Two or more indicators at alarm level.') },
+  { id: 'underway', name: tr('Attack reported under way'), rule: tr('Three or more separate outlets, or an official source, report strikes, bombing or a landing in progress.') },
 ];
 
 const H = 3600e3;
@@ -67,7 +69,7 @@ const TOPIC = {
   diplomacy: /\b(diplomats?|diplom[aá]tic\w*|embassy|embajadas?|ambassador|embajador\w*|relations|relaciones|expel\w*|expuls\w*|recall\w*|withdraw\w*|retira\w*|downgrad\w*|sanctions?|sanciones|united nations|naciones unidas|\bonu\b|talks|di[aá]logo|negotiat\w*|negocia\w*|ultimatum|ultim[aá]tum)\b/i,
   inside: /\b(nationwide blackout|total blackout|apag[oó]n (general|total|nacional|masivo)|colapso .{0,20}sistema el[eé]ctrico|desconexi[oó]n total|internet (shutdown|outage|blackout|cut)|corte de internet|sin internet|mobili[sz]ation|movilizaci[oó]n|martial law|ley marcial|estado de guerra|state of war|curfew|toque de queda|air raid|sirens?|sirenas?|alerta m[aá]xima|maximum alert|combat readiness|disposici[oó]n combativa|civil defen[cs]e|defensa civil|evacuat\w*|evacuaci[oó]n|protests?|protestas?|shelters?|refugios?)\b/i,
 };
-export const TOPIC_NAME = { military: 'Military', airspace: 'Airspace', official: 'Official', diplomacy: 'Diplomacy', inside: 'Inside Cuba' };
+export const TOPIC_NAME = { military: tr('Military'), airspace: tr('Airspace'), official: tr('Official'), diplomacy: tr('Diplomacy'), inside: tr('Inside Cuba') };
 
 export function topicsOf(item) {
   const text = `${item.title} ${item.summary || ''}`;
@@ -111,14 +113,16 @@ const PAT = {
 };
 const textOf = (s) => s.items.map((i) => i.title).join(' · ');
 const within = (s, now, hours) => now - s.ts < hours * H;
-const evidence = (s) => ({ title: s.lead.title, url: s.lead.url, ts: new Date(s.first).toISOString(), outlets: s.outlets.slice(0, 6), official: s.official });
+// In Spanish a headline is shown as its source wrote it, and one in English is flagged (en) so the page can mark it.
+const evidence = (s) => ({ title: asWritten(s.lead), url: s.lead.url, ts: new Date(s.first).toISOString(), outlets: s.outlets.slice(0, 6), official: s.official, ...(inEnglish(s.lead) ? { en: true } : null) });
 // Alarm-level evidence must be confirmed (three outlets or an official source).
 // Changed-level evidence needs two outlets, so a story does not blink in and out as coverage shifts.
 const pick = (list, test, now, hours) => list.filter((s) => s.confirmed && within(s, now, hours) && test(s));
 const pick2 = (list, test, now, hours) => list.filter((s) => (s.confirmed || s.outlets.length >= 2) && within(s, now, hours) && test(s));
 const ago = (ts, now) => {
   const m = Math.max(0, Math.round((now - ts) / 60000));
-  return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  const age = m < 60 ? `${m} min` : m < 48 * 60 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`;
+  return trf('ago', `${age} ago`, age);
 };
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -167,10 +171,10 @@ export function fleetNear(fleet, now) {
 
 function posture({ aircraft, list, history, surge, fleet, now }) {
   const ev = pick2(list, (s) => PAT.ships.test(textOf(s)) && !PAT.underway.test(textOf(s)), now, 24);
-  const out = { id: 'posture', name: 'US military posture', evidence: ev.slice(0, 4).map(evidence), notes: [] };
+  const out = { id: 'posture', name: tr('US military posture'), evidence: ev.slice(0, 4).map(evidence), notes: [] };
   if (!aircraft?.ok) {
     out.state = ev.length || tankerSurge(surge)?.high || fleetNear(fleet, now)?.big.length ? 'changed' : 'unknown';
-    out.line = ev.length ? `No aircraft data right now. ${ev[0].lead.title}` : 'No aircraft data right now.';
+    out.line = ev.length ? `${tr('No aircraft data right now.')} ${headline(ev[0].lead)}` : tr('No aircraft data right now.');
     return out;
   }
   const mil = aircraft.list.filter((a) => a.cls === 'mil');
@@ -186,18 +190,19 @@ function posture({ aircraft, list, history, surge, fleet, now }) {
   const tank = tankerSurge(surge);
   const ships = fleetNear(fleet, now);
   out.state = inside.length || combatNear.length >= 4 ? 'alarm' : eyesNear.length || surge_ || ev.length || tank?.high || ships?.big.length ? 'changed' : 'normal';
-  const mix = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${n} ${k}`).join(', ');
+  const byKind = Object.entries(kinds).sort((a, b) => b[1] - a[1]);
+  const mix = byKind.map(([k, n]) => `${n} ${k}`).join(', ');
   out.line = mil.length
-    ? `${plural(mil.length, 'military aircraft', 'military aircraft')} between Florida and Jamaica${mix ? ` (${mix})` : ''}.`
-    : 'No military aircraft visible between Florida and Jamaica.';
-  if (inside.length) out.notes.push(`${plural(inside.length, 'military aircraft', 'military aircraft')} inside Cuban airspace away from Guantánamo Bay: ${inside.map((a) => a.call).join(', ')}.`);
-  if (combatNear.length) out.notes.push(`${plural(combatNear.length, 'combat aircraft', 'combat aircraft')} within 100 nautical miles of the coast.`);
-  if (eyesNear.length) out.notes.push(`Surveillance or tanker aircraft within 150 nautical miles of the coast: ${eyesNear.map((a) => `${a.call} (${a.type})`).join(', ')}.`);
-  out.notes.push(base ? `Usual count over the past ${Math.round((now - base.since) / (24 * H))} days: ${base.value}.` : 'No comparison with a normal day yet: the page needs a full day of readings first.');
-  if (ev.length) out.notes.push(`Ship movement reported ${ago(ev[0].first, now)} by ${ev[0].outlets.length} outlets.`);
-  if (tank) out.notes.push(`${plural(tank.today, 'tanker')} and ${plural(tank.airlift, 'transport')} seen between Florida and the southern Caribbean today${tank.usual != null ? `, against a usual ${tank.usual} tankers` : ''}.${tank.high ? ' That is a surge.' : ''}`);
-  if (ships?.big.length) out.notes.push(`The weekly Navy tracker of ${new Date(ships.post.date).toISOString().slice(0, 10)} names ${ships.big.map((x) => `${x.name} (${x.hull})`).join(', ')} in the ${ships.big[0].region}.`);
-  out.notes.push('Aircraft with transponders off do not appear, and ships are known only from press reports.');
+    ? trf('militaryBetween', `${plural(mil.length, 'military aircraft', 'military aircraft')} between Florida and Jamaica${mix ? ` (${mix})` : ''}.`, mil.length, byKind)
+    : tr('No military aircraft visible between Florida and Jamaica.');
+  if (inside.length) out.notes.push(trf('militaryInside', `${plural(inside.length, 'military aircraft', 'military aircraft')} inside Cuban airspace away from Guantánamo Bay: ${inside.map((a) => a.call).join(', ')}.`, inside.length, inside.map((a) => a.call).join(', ')));
+  if (combatNear.length) out.notes.push(trf('combatNear', `${plural(combatNear.length, 'combat aircraft', 'combat aircraft')} within 100 nautical miles of the coast.`, combatNear.length));
+  if (eyesNear.length) out.notes.push(trf('eyesNear', `Surveillance or tanker aircraft within 150 nautical miles of the coast: ${eyesNear.map((a) => `${a.call} (${a.type})`).join(', ')}.`, eyesNear.map((a) => `${a.call} (${a.type})`).join(', ')));
+  out.notes.push(base ? trf('usualCount', `Usual count over the past ${Math.round((now - base.since) / (24 * H))} days: ${base.value}.`, Math.round((now - base.since) / (24 * H)), base.value) : tr('No comparison with a normal day yet: the page needs a full day of readings first.'));
+  if (ev.length) out.notes.push(trf('shipMovement', `Ship movement reported ${ago(ev[0].first, now)} by ${ev[0].outlets.length} outlets.`, ago(ev[0].first, now), ev[0].outlets.length));
+  if (tank) out.notes.push(trf('tankersToday', `${plural(tank.today, 'tanker')} and ${plural(tank.airlift, 'transport')} seen between Florida and the southern Caribbean today${tank.usual != null ? `, against a usual ${tank.usual} tankers` : ''}.${tank.high ? ' That is a surge.' : ''}`, tank));
+  if (ships?.big.length) out.notes.push(trf('trackerNames', `The weekly Navy tracker of ${new Date(ships.post.date).toISOString().slice(0, 10)} names ${ships.big.map((x) => `${x.name} (${x.hull})`).join(', ')} in the ${ships.big[0].region}.`, new Date(ships.post.date).toISOString().slice(0, 10), ships.big.map((x) => `${x.name} (${x.hull})`).join(', '), ships.big[0].region));
+  out.notes.push(tr('Aircraft with transponders off do not appear, and ships are known only from press reports.'));
   return out;
 }
 
@@ -221,15 +226,16 @@ export function cubaFlightsReading(cf, now) {
 // as news stories, marked official, so they show under the indicator and at the top of the page.
 export function faaReading(faa, now) {
   if (!faa) return { special: [], cuba: [], prohibition: false };
-  const row = (title, url, ts) => ({ lead: { title, url }, first: ts ? Date.parse(ts) : now, ts: ts ? Date.parse(ts) : now, outlets: ['FAA'], official: true });
+  // The FAA's own words stay in English. In Spanish the row says so, to get the mark.
+  const row = (title, url, ts, theirs) => ({ lead: theirs && ES ? { title, url, lang: 'en' } : { title, url }, first: ts ? Date.parse(ts) : now, ts: ts ? Date.parse(ts) : now, outlets: ['FAA'], official: true });
   const live = (faa.advisories || []).filter((a) => a.cause === 'special' && (!a.ends || Date.parse(a.ends) > now));
   // One line for all of them: the count is the news, not each route.
   const special = live.length
-    ? [row(`FAA has ${live.length === 1 ? 'a flight reroute' : `${live.length} flight reroutes`} in force around Florida, giving "special operations" as the reason`, 'https://www.fly.faa.gov/adv/advADB', live.map((a) => a.sent).sort().pop())]
+    ? [row(trf('faaReroutes', `FAA has ${live.length === 1 ? 'a flight reroute' : `${live.length} flight reroutes`} in force around Florida, giving "special operations" as the reason`, live.length), 'https://www.fly.faa.gov/adv/advADB', live.map((a) => a.sent).sort().pop())]
     : [];
   special.count = live.length;
   const named = faa.kicz?.cuba || [];
-  const cuba = named.map((k) => row(k.title, k.url, k.firstSeen));
+  const cuba = named.map((k) => row(k.title, k.url, k.firstSeen, true));
   return { special, cuba, prohibition: named.some((k) => /prohibit/i.test(k.title)) };
 }
 
@@ -237,23 +243,23 @@ function airspace({ aircraft, list, history, faa, cubaFlights, now }) {
   const closed = pick(list, (s) => PAT.airClosed.test(textOf(s)) && !hedged.test(s.lead.title), now, 24);
   const moves = pick2(list, (s) => s.topics.includes('airspace'), now, 24);
   const f = faaReading(faa, now);
-  const out = { id: 'airspace', name: 'Airspace', evidence: [...f.cuba, ...f.special.slice(0, 2), ...new Set([...closed, ...moves])].slice(0, 5).map(evidence), notes: [] };
+  const out = { id: 'airspace', name: tr('Airspace'), evidence: [...f.cuba, ...f.special.slice(0, 2), ...new Set([...closed, ...moves])].slice(0, 5).map(evidence), notes: [] };
   const civil = aircraft?.ok ? aircraft.list.filter((a) => a.cls !== 'mil' && a.over).length : null;
   const base = baseline(history, 'civilOver', now);
   const ratio = civil != null && base && base.value >= 8 ? civil / base.value : null;
   const us = cubaFlightsReading(cubaFlights, now);
   const notice = f.special.length || f.cuba.length || us?.stopped || us?.missing.length >= 2;
   out.state = closed.length || f.prohibition || (ratio != null && ratio < 0.3) ? 'alarm' : moves.length || notice || (ratio != null && ratio < 0.6) ? 'changed' : civil == null && !moves.length ? 'unknown' : 'normal';
-  out.line = `${civil == null ? 'No aircraft data right now.' : `${plural(civil, 'civil aircraft', 'civil aircraft')} over Cuba now.`}${moves.length ? ` ${moves[0].lead.title}` : ''}`;
-  if (ratio != null) out.notes.push(`That is ${Math.round(ratio * 100)}% of the usual ${base.value}. Traffic thinning out is an early sign that airlines are avoiding the area.`);
-  else out.notes.push('No comparison with a normal day yet: the page needs a full day of readings first.');
-  if (closed.length) out.notes.push('Outlets report a closure of airspace or a halt to flights.');
-  if (f.special.length) out.notes.push(`${plural(f.special.count, 'FAA traffic advisory', 'FAA traffic advisories')} in force with "special operations" given as the reason. The FAA does not say what the operations are.`);
-  if (us?.missing.length) out.notes.push(`${plural(us.missing.length, 'regular flight')} to Havana ${us.missing.length === 1 ? 'has' : 'have'} not appeared today: ${us.missing.map((x) => x.call).join(', ')}.`);
-  if (us?.stopped) out.notes.push(`No US airline flight has been seen heading into Cuba for 24 hours. The usual number is ${us.usual} a day.`);
-  else if (us?.last) out.notes.push(`Last US airline flight seen heading into Cuba: ${us.last.call} to ${us.last.airport}, ${ago(Date.parse(us.last.at), now)}.`);
-  if (f.cuba.length) out.notes.push(`${plural(f.cuba.length, 'US security notice')} for airlines names Cuba.`);
-  else if (faa?.parts?.kicz === true) out.notes.push('No US security notice for airlines names Cuba.');
+  out.line = `${civil == null ? tr('No aircraft data right now.') : trf('civilOver', `${plural(civil, 'civil aircraft', 'civil aircraft')} over Cuba now.`, civil)}${moves.length ? ` ${headline(moves[0].lead)}` : ''}`;
+  if (ratio != null) out.notes.push(trf('shareOfUsual', `That is ${Math.round(ratio * 100)}% of the usual ${base.value}. Traffic thinning out is an early sign that airlines are avoiding the area.`, Math.round(ratio * 100), base.value));
+  else out.notes.push(tr('No comparison with a normal day yet: the page needs a full day of readings first.'));
+  if (closed.length) out.notes.push(tr('Outlets report a closure of airspace or a halt to flights.'));
+  if (f.special.length) out.notes.push(trf('faaAdvisories', `${plural(f.special.count, 'FAA traffic advisory', 'FAA traffic advisories')} in force with "special operations" given as the reason. The FAA does not say what the operations are.`, f.special.count));
+  if (us?.missing.length) out.notes.push(trf('flightsMissing', `${plural(us.missing.length, 'regular flight')} to Havana ${us.missing.length === 1 ? 'has' : 'have'} not appeared today: ${us.missing.map((x) => x.call).join(', ')}.`, us.missing.length, us.missing.map((x) => x.call).join(', ')));
+  if (us?.stopped) out.notes.push(trf('flightsStopped', `No US airline flight has been seen heading into Cuba for 24 hours. The usual number is ${us.usual} a day.`, us.usual));
+  else if (us?.last) out.notes.push(trf('lastFlightIn', `Last US airline flight seen heading into Cuba: ${us.last.call} to ${us.last.airport}, ${ago(Date.parse(us.last.at), now)}.`, us.last.call, us.last.airport, ago(Date.parse(us.last.at), now)));
+  if (f.cuba.length) out.notes.push(trf('noticesNameCuba', `${plural(f.cuba.length, 'US security notice')} for airlines names Cuba.`, f.cuba.length));
+  else if (faa?.parts?.kicz === true) out.notes.push(tr('No US security notice for airlines names Cuba.'));
   return out;
 }
 
@@ -261,28 +267,28 @@ function official({ list, items, travel, now }) {
   const direct = items.filter((i) => (i.lane === 'official' || i.lane === 'accounts') && now - Date.parse(i.ts) < 48 * H);
   const hard = [...direct.filter((i) => PAT.leave.test(i.title)).map((i) => ({ lead: i, first: Date.parse(i.ts), outlets: [i.sourceName], official: true })), ...pick(list, (s) => PAT.leave.test(textOf(s)) && !hedged.test(s.lead.title), now, 48)];
   const said = pick2(list, (s) => s.topics.includes('official'), now, 24);
-  const out = { id: 'official', name: 'Official words', evidence: [...hard, ...said].slice(0, 4).map(evidence), notes: [] };
+  const out = { id: 'official', name: tr('Official words'), evidence: [...hard, ...said].slice(0, 4).map(evidence), notes: [] };
   const level = travel?.level || null;
   out.state = hard.length || level === 4 || travel?.departure === 'ordered' ? 'alarm' : said.length || level === 3 || travel?.departure || direct.some((i) => now - Date.parse(i.ts) < 24 * H) ? 'changed' : 'normal';
   const latest = direct.find((i) => now - Date.parse(i.ts) < 24 * H);
-  out.line = `${level ? `US travel advisory for Cuba: level ${level} of 4.` : 'US travel advisory level not read.'}${hard.length ? ` ${hard[0].lead.title}` : said.length ? ` ${said[0].lead.title}` : latest ? ` ${latest.sourceName}: ${latest.title}` : ' No new official statement in the past day.'}`;
-  if (level) out.notes.push(`Level 4 means "do not travel". The advisory was last changed ${travel.changed ? new Date(travel.changed).toISOString().slice(0, 10) : 'on an unknown date'}.`);
-  if (travel?.departure) out.notes.push(`The advisory says the State Department has ${travel.departure} the departure of embassy staff or their families.`);
+  out.line = `${level ? trf('advisoryLevel', `US travel advisory for Cuba: level ${level} of 4.`, level) : tr('US travel advisory level not read.')}${hard.length ? ` ${headline(hard[0].lead)}` : said.length ? ` ${headline(said[0].lead)}` : latest ? ` ${latest.sourceName}: ${headline(latest)}` : ` ${tr('No new official statement in the past day.')}`}`;
+  if (level) out.notes.push(trf('advisoryChanged', `Level 4 means "do not travel". The advisory was last changed ${travel.changed ? new Date(travel.changed).toISOString().slice(0, 10) : 'on an unknown date'}.`, travel.changed ? new Date(travel.changed).toISOString().slice(0, 10) : null));
+  if (travel?.departure) out.notes.push(trf('advisoryDeparture', `The advisory says the State Department has ${travel.departure} the departure of embassy staff or their families.`, travel.departure));
   // Statements straight from officials and their accounts, shown in full under the indicator.
-  out.posts = direct.slice(0, 8).map((i) => ({ who: i.sourceName, text: i.title, url: i.url, ts: i.ts, x: i.lane === 'accounts' }));
+  out.posts = direct.slice(0, 8).map((i) => ({ who: i.sourceName, text: asWritten(i), url: i.url, ts: i.ts, x: i.lane === 'accounts', ...(inEnglish(i) ? { en: true } : null) }));
   return out;
 }
 
 function diplomacy({ list, advisories, now }) {
   const shut = pick(list, (s) => PAT.embassyShut.test(textOf(s)) && !hedged.test(s.lead.title), now, 48);
   const moves = pick2(list, (s) => s.topics.includes('diplomacy') && PAT.diploMove.test(textOf(s)), now, 48);
-  const out = { id: 'diplomacy', name: 'Diplomacy', evidence: [...new Set([...shut, ...moves])].slice(0, 4).map(evidence), notes: [] };
+  const out = { id: 'diplomacy', name: tr('Diplomacy'), evidence: [...new Set([...shut, ...moves])].slice(0, 4).map(evidence), notes: [] };
   const top = (advisories?.items || []).filter((a) => a.rank === 3);
   const fresh = top.filter((a) => a.changed && now - Date.parse(a.changed) < 72 * H);
   out.state = shut.length || fresh.length ? 'alarm' : moves.length || top.length ? 'changed' : 'normal';
-  if (top.length) out.notes.push(`${top.map((a) => a.country).join(' and ')} ${top.length === 1 ? 'advises' : 'advise'} against all travel to Cuba${fresh.length ? ', changed in the past three days' : ''}.`);
-  out.line = shut.length ? shut[0].lead.title : moves.length ? moves[0].lead.title : 'No confirmed diplomatic move in the past two days.';
-  out.notes.push('Countries pulling staff or closing embassies tend to act on warnings the public has not seen.');
+  if (top.length) out.notes.push(trf('adviseAgainst', `${top.map((a) => a.country).join(' and ')} ${top.length === 1 ? 'advises' : 'advise'} against all travel to Cuba${fresh.length ? ', changed in the past three days' : ''}.`, top.map((a) => a.country), fresh.length > 0));
+  out.line = shut.length ? headline(shut[0].lead) : moves.length ? headline(moves[0].lead) : tr('No confirmed diplomatic move in the past two days.');
+  out.notes.push(tr('Countries pulling staff or closing embassies tend to act on warnings the public has not seen.'));
   return out;
 }
 
@@ -290,11 +296,11 @@ function inside({ list, internet, now }) {
   const mob = pick(list, (s) => PAT.mobilise.test(textOf(s)) && !hedged.test(s.lead.title), now, 48);
   const dark = pick2(list, (s) => PAT.blackout.test(textOf(s)), now, 24);
   const alert = pick2(list, (s) => s.topics.includes('inside') && PAT.alertInside.test(textOf(s)), now, 24);
-  const out = { id: 'inside', name: 'Inside Cuba', evidence: [...new Set([...mob, ...dark, ...alert])].slice(0, 4).map(evidence), notes: [], chart: internet?.points || null };
+  const out = { id: 'inside', name: tr('Inside Cuba'), evidence: [...new Set([...mob, ...dark, ...alert])].slice(0, 4).map(evidence), notes: [], chart: internet?.points || null };
   const pct = internet?.latestPct ?? null;
   out.state = (pct != null && pct < 60) || mob.length ? 'alarm' : (pct != null && pct < 90) || dark.length || alert.length ? 'changed' : pct == null ? 'unknown' : 'normal';
-  out.line = `${pct == null ? 'Internet connectivity not read.' : `Internet connectivity at ${pct}% of normal.`}${mob.length ? ` ${mob[0].lead.title}` : dark.length ? ` ${dark[0].lead.title}` : alert.length ? ` ${alert[0].lead.title}` : ''}`;
-  out.notes.push('A sudden nationwide loss of internet or power can come before or with an attack, or with a crackdown. Cuba also has frequent ordinary blackouts.');
+  out.line = `${pct == null ? tr('Internet connectivity not read.') : trf('connectivityAt', `Internet connectivity at ${pct}% of normal.`, pct)}${mob.length ? ` ${headline(mob[0].lead)}` : dark.length ? ` ${headline(dark[0].lead)}` : alert.length ? ` ${headline(alert[0].lead)}` : ''}`;
+  out.notes.push(tr('A sudden nationwide loss of internet or power can come before or with an attack, or with a crackdown. Cuba also has frequent ordinary blackouts.'));
   return out;
 }
 
@@ -345,19 +351,19 @@ export function chartedMarkets(all) {
 
 function market({ markets, moves, now }) {
   const m = attackMarket(markets?.items || []);
-  const out = { id: 'market', name: 'Market odds', evidence: [], notes: [], market: m };
+  const out = { id: 'market', name: tr('Market odds'), evidence: [], notes: [], market: m };
   if (!m) {
     out.state = 'unknown';
-    out.line = 'No open market on a strike found.';
+    out.line = tr('No open market on a strike found.');
     return out;
   }
   const c = m.change24;
   const recent = moves.filter((x) => now - x.ts < 6 * H);
   const jump = recent.reduce((best, x) => (!best || x.delta > best.delta ? x : best), null);
   out.state = m.prob >= 50 || (c != null && c >= 20) || (jump && jump.delta >= 15) ? 'alarm' : m.prob >= 15 || (c != null && Math.abs(c) >= 5) || recent.some((x) => Math.abs(x.delta) >= 5) ? 'changed' : 'normal';
-  out.line = `${m.question} ${m.prob}%${c ? `, ${c > 0 ? 'up' : 'down'} ${Math.abs(c)} points in 24 hours` : ''}.`;
-  out.notes.push(`People betting real money on Polymarket, $${Math.round(m.volume).toLocaleString('en-US')} traded. Thin markets swing on rumor, and a bet is not knowledge.`);
-  for (const x of recent.slice(0, 2)) out.notes.push(`Within an hour, odds on "${x.question}" went from ${x.from}% to ${x.to}%.`);
+  out.line = trf('marketLine', `${m.question} ${m.prob}%${c ? `, ${c > 0 ? 'up' : 'down'} ${Math.abs(c)} points in 24 hours` : ''}.`, m.question, m.prob, c);
+  out.notes.push(trf('marketVolume', `People betting real money on Polymarket, $${Math.round(m.volume).toLocaleString('en-US')} traded. Thin markets swing on rumor, and a bet is not knowledge.`, Math.round(m.volume).toLocaleString('en-US')));
+  for (const x of recent.slice(0, 2)) out.notes.push(trf('oddsWent', `Within an hour, odds on "${x.question}" went from ${x.from}% to ${x.to}%.`, x.question, x.from, x.to));
   return out;
 }
 
@@ -378,11 +384,11 @@ export function assess(inputs) {
   const changed = indicators.filter((i) => i.state === 'changed');
   const level = under.length ? 'underway' : alarms.length >= 2 ? 'imminent' : alarms.length >= 1 || changed.length >= 3 ? 'elevated' : 'quiet';
   const why = under.length
-    ? `${under[0].outlets.length} outlets report an attack in progress.`
+    ? trf('attackInProgress', `${under[0].outlets.length} outlets report an attack in progress.`, under[0].outlets.length)
     : alarms.length
-      ? `${plural(alarms.length, 'indicator')} at alarm level: ${alarms.map((i) => i.name).join(', ')}.`
+      ? trf('atAlarm', `${plural(alarms.length, 'indicator')} at alarm level: ${alarms.map((i) => i.name).join(', ')}.`, alarms.length, alarms.map((i) => i.name).join(', '))
       : changed.length
-        ? `${plural(changed.length, 'indicator')} changed from normal: ${changed.map((i) => i.name).join(', ')}. None at alarm level.`
-        : 'All six indicators read normal.';
+        ? trf('changedFromNormal', `${plural(changed.length, 'indicator')} changed from normal: ${changed.map((i) => i.name).join(', ')}. None at alarm level.`, changed.length, changed.map((i) => i.name).join(', '))
+        : tr('All six indicators read normal.');
   return { level, why, indicators, underway: under.slice(0, 3).map(evidence), stories: list, moves };
 }

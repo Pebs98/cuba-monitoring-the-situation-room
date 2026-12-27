@@ -40,6 +40,10 @@ python3 -m http.server 8080
 
 Then open http://localhost:8080.
 
+## Languages
+
+The page is in English, with Spanish behind the switch in the masthead or `?lang=es` in the address. English stays in the code and the HTML. The Spanish is in `assets/es.js`, which is fetched only when Spanish is on, and `assets/i18n.js` says at its top how to add a string. What a source wrote (headlines, posts, market questions, FAA notices) is never translated by the page: in Spanish, a Spanish original is shown as written and English text is marked "en inglés".
+
 ## Change the sources
 
 Edit `scripts/sources.mjs` for feeds and keywords, `assets/directory.js` for the X accounts and outside links, and `X_HANDLES` in `relay/worker.js` for the accounts Grok searches.

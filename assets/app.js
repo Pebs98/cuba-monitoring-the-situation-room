@@ -9,9 +9,13 @@ import { assess, chartedMarkets, cubaFlightsReading, faaReading, fleetNear, LEVE
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
 import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
+import { ES, LOCALE, EN_MARK, tr, trf, trv, asWritten, inEnglish } from './i18n.js';
 
-const STATE_WORD = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No data' };
-const VIEWS = [['corroborated', 'Corroborated'], ['all', 'All reports']];
+// On the Spanish page, text that a source wrote in English stays in English and gets this small mark.
+const enMark = (on) => (ES && on ? h('span', { class: 'enmark' }, EN_MARK) : null);
+
+const STATE_WORD = { normal: tr('Normal'), changed: tr('Changed'), alarm: tr('Alarm'), unknown: tr('No data') };
+const VIEWS = [['corroborated', tr('Corroborated')], ['all', tr('All reports')]];
 const OUTLETS = [
   { handle: 'FoxNews', name: 'Fox News', mark: 'FOX NEWS', cls: 'fox' },
   { handle: 'nytimes', name: 'The New York Times', mark: 'NYT', cls: 'nyt' },
@@ -39,30 +43,31 @@ function allItems() {
 }
 function buildItems() {
   // Headlines the relay has translated are shown, grouped and judged in English. The original stays on the item.
-  const tr = new Map(state.brief?.titles || []);
-  const base = (state.news?.items || []).map((i) => (tr.has(i.title) ? { ...i, title: tr.get(i.title), orig: i.title, lang: 'en' } : i));
+  const english = new Map(state.brief?.titles || []);
+  const base = (state.news?.items || []).map((i) => (english.has(i.title) ? { ...i, title: english.get(i.title), orig: i.title, lang: 'en' } : i));
   const x = state.x;
   if (!x) return base;
-  const post = (p) => ({ title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane: 'accounts', ts: p.ts });
+  // lang is the language of the title. orig is the post as written, kept when that was in Spanish.
+  const post = (p) => ({ title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane: 'accounts', ts: p.ts, lang: p.text_en ? 'en' : p.lang, orig: p.text_en && p.lang === 'es' ? p.text : undefined });
   return [...base, ...(x.officials || x.accounts || []).map(post)];
 }
 
 // ---------- status line ----------
 
-const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
-const dayName = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', weekday: 'long', day: 'numeric', month: 'long' });
+const hhmm = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
+const dayName = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', weekday: 'long', day: 'numeric', month: 'long' });
 
 // The top of the page: where things stand on a four-step scale, and the concrete reasons.
-const SHORT = { posture: 'Military', airspace: 'Airspace', official: 'Officials', diplomacy: 'Diplomacy', inside: 'Inside Cuba', market: 'Markets' };
+const SHORT = { posture: tr('Military'), airspace: tr('Airspace'), official: tr('Officials'), diplomacy: tr('Diplomacy'), inside: tr('Inside Cuba'), market: tr('Markets') };
 const REASON_ORDER = ['posture', 'airspace', 'market', 'diplomacy', 'official', 'inside'];
 
 function reasonFor(i) {
   if (i.id === 'market' && i.market) {
     const c = i.market.change24;
-    return { text: `Bettors put a US strike at ${num(i.market.prob, i.market.prob < 10 ? 1 : 0)}%${c ? `, ${c > 0 ? 'up' : 'down'} ${num(Math.abs(c), 1)} points in a day` : ''}`, url: i.market.url };
+    return { text: trf('bettorsPut', `Bettors put a US strike at ${num(i.market.prob, i.market.prob < 10 ? 1 : 0)}%${c ? `, ${c > 0 ? 'up' : 'down'} ${num(Math.abs(c), 1)} points in a day` : ''}`, num(i.market.prob, i.market.prob < 10 ? 1 : 0), c), url: i.market.url };
   }
   const e = i.evidence?.[0];
-  if (e) return { text: e.title, url: e.url, when: e.ts };
+  if (e) return { text: e.title, url: e.url, when: e.ts, en: e.en };
   return { text: i.line, url: null };
 }
 
@@ -77,28 +82,28 @@ function renderStatus(r) {
     .sort((a, b) => Number(b.state === 'alarm') - Number(a.state === 'alarm') || REASON_ORDER.indexOf(a.id) - REASON_ORDER.indexOf(b.id));
   const under = r.underway?.[0];
   const rows = [
-    ...(under ? [h('li', { class: 'is-alarm' }, h('span', { class: 'cat' }, 'Reported'), link(under.url, under.title), h('span', { class: 'when' }, since(under.ts)))] : []),
+    ...(under ? [h('li', { class: 'is-alarm' }, h('span', { class: 'cat' }, tr('Reported')), link(under.url, [under.title, enMark(under.en)]), h('span', { class: 'when' }, since(under.ts)))] : []),
     ...active.slice(0, under ? 2 : 3).map((i) => {
       const x = reasonFor(i);
-      return h('li', { class: `is-${i.state}` }, h('span', { class: 'cat' }, SHORT[i.id]), x.url ? link(x.url, x.text) : h('span', {}, x.text), x.when ? h('span', { class: 'when' }, since(x.when)) : null);
+      return h('li', { class: `is-${i.state}` }, h('span', { class: 'cat' }, SHORT[i.id]), x.url ? link(x.url, [x.text, enMark(x.en)]) : h('span', {}, x.text), x.when ? h('span', { class: 'when' }, since(x.when)) : null);
     }),
   ];
-  refill($('#why-list'), ...(rows.length ? rows : [h('li', {}, h('span', {}, 'None of the six indicators has moved from normal.'))]));
+  refill($('#why-list'), ...(rows.length ? rows : [h('li', {}, h('span', {}, tr('None of the six indicators has moved from normal.')))]));
 
   const newsAt = state.news?.generatedAt;
   const more = active.length - (under ? 2 : 3);
   refill(
     $('#asof'),
-    more > 0 ? h('a', { href: '#indicators' }, `${more} more indicator${more === 1 ? '' : 's'} changed`) : h('a', { href: '#indicators' }, 'All six indicators'),
-    ` · news checked ${newsAt ? since(newsAt) : 'never'} · `,
-    h('a', { href: 'method.html#rules' }, 'how the level is set'),
+    more > 0 ? h('a', { href: '#indicators' }, trf('moreChanged', `${more} more indicator${more === 1 ? '' : 's'} changed`, more)) : h('a', { href: '#indicators' }, tr('All six indicators')),
+    trf('newsChecked', ` · news checked ${newsAt ? since(newsAt) : 'never'} · `, newsAt ? since(newsAt) : null),
+    h('a', { href: 'method.html#rules' }, tr('how the level is set')),
   );
   const mins = newsAt ? (Date.now() - Date.parse(newsAt)) / 60000 : Infinity;
   const stale = $('#stale');
   stale.hidden = mins < 45;
   stale.textContent = !newsAt
-    ? 'No headlines have been collected yet, so the level rests on aircraft, connectivity and market data alone.'
-    : `The headlines were last collected ${since(newsAt)}. Anything newer is missing, so the timeline and level may be out of date.`;
+    ? tr('No headlines have been collected yet, so the level rests on aircraft, connectivity and market data alone.')
+    : trf('headlinesStale', `The headlines were last collected ${since(newsAt)}. Anything newer is missing, so the timeline and level may be out of date.`, since(newsAt));
 }
 
 // ---------- posts from X ----------
@@ -116,19 +121,22 @@ function avatar(handle, name, outlet) {
 }
 
 function tweet(p, { outlet = null, big = false } = {}) {
-  const translated = !!p.text_en;
-  const stats = [p.reposts != null && `${compact(p.reposts)} reposts`, p.likes != null && `${compact(p.likes)} likes`, p.views != null && `${compact(p.views)} views`].filter(Boolean);
+  // The English translation is shown, with the original a click away. In Spanish, a post written in
+  // Spanish is shown as written instead, and whatever is shown in English is marked.
+  const translated = !!p.text_en && !(ES && p.lang === 'es');
+  const english = translated || p.lang === 'en';
+  const stats = [p.reposts != null && trf('reposts', `${compact(p.reposts)} reposts`, p.reposts), p.likes != null && trf('likes', `${compact(p.likes)} likes`, p.likes), p.views != null && trf('views', `${compact(p.views)} views`, p.views)].filter(Boolean);
   return h('article', { class: `tweet glass${big ? ' is-big' : ''}` },
     h('header', {},
       avatar(p.handle, p.name, outlet),
       h('div', { class: 'who' }, h('b', {}, outlet ? outlet.name : p.name || p.handle), h('span', {}, `@${p.handle}`)),
-      h('a', { class: 'xlink', href: p.url, target: '_blank', rel: 'noopener noreferrer', title: 'Open this post on X' }, h('span', { 'aria-hidden': 'true' }, '𝕏'), h('span', { class: 'sr' }, 'Open this post on X')),
+      h('a', { class: 'xlink', href: p.url, target: '_blank', rel: 'noopener noreferrer', title: tr('Open this post on X') }, h('span', { 'aria-hidden': 'true' }, '𝕏'), h('span', { class: 'sr' }, tr('Open this post on X'))),
     ),
-    h('p', { class: 'text' }, translated ? p.text_en : p.text),
+    h('p', { class: 'text', lang: ES && english ? 'en' : null }, translated ? p.text_en : p.text),
     translated
-      ? h('details', { class: 'orig' }, h('summary', {}, `Translated from ${LANG[p.lang] || 'the original language'} by AI. Show original`), h('p', { lang: p.lang }, p.text))
+      ? h('details', { class: 'orig' }, h('summary', {}, trf('translatedFrom', `Translated from ${LANG[p.lang] || 'the original language'} by AI. Show original`, p.lang)), h('p', { lang: p.lang }, p.text))
       : null,
-    h('footer', {}, h('time', { datetime: p.ts, title: havanaTime(p.ts) }, since(p.ts)), stats.length ? ` · ${stats.join(' · ')}` : ''),
+    h('footer', {}, h('time', { datetime: p.ts, title: havanaTime(p.ts) }, since(p.ts)), ES && english ? [' · ', enMark(true)] : null, stats.length ? ` · ${stats.join(' · ')}` : ''),
   );
 }
 
@@ -136,19 +144,19 @@ function renderX() {
   const x = state.x;
   const note = $('#x-note');
   if (!relay) {
-    note.textContent = 'needs the relay with a Grok key.';
+    note.textContent = tr('needs the relay with a Grok key.');
     return;
   }
   if (!x) return;
   const outlets = x.outlets || [];
   const officials = x.officials || x.accounts || [];
   const viral = x.viral || [];
-  const extra = x.spent ? ' The search budget is used up, so these will not refresh.' : x.capped ? " Today's refresh limit is reached." : x.error ? ' The last refresh failed, so these are older.' : '';
+  const extra = x.spent ? tr(' The search budget is used up, so these will not refresh.') : x.capped ? tr(" Today's refresh limit is reached.") : x.error ? tr(' The last refresh failed, so these are older.') : '';
   note.textContent = x.off
-    ? `off: ${x.off}.`
+    ? trf('xOff', `off: ${x.off}.`, trv(x.off))
     : x.fetched || x.at
-      ? `updated ${since(x.fetched || x.at)}.${extra}`
-      : 'no posts fetched yet.';
+      ? trf('xUpdated', `updated ${since(x.fetched || x.at)}.${extra}`, since(x.fetched || x.at), extra)
+      : tr('no posts fetched yet.');
 
   // Three news outlets that have posted: the three named ones first, then whichever others posted most recently.
   const latest = new Map();
@@ -159,7 +167,7 @@ function renderX() {
   $('#x-outlets').replaceChildren(
     ...(shown.length
       ? shown.map(({ p, o }) => h('div', { class: 'outlet' }, tweet(p, { outlet: o, big: true })))
-      : [h('p', { class: 'sub glass' }, x.off ? 'Posts are off.' : 'No post on this from the large news outlets in the past 24 hours.')]),
+      : [h('p', { class: 'sub glass' }, x.off ? tr('Posts are off.') : tr('No post on this from the large news outlets in the past 24 hours.'))]),
   );
   $('#h-viral').hidden = !viral.length;
   $('#x-viral').replaceChildren(...viral.slice(0, 6).map((p) => tweet(p)));
@@ -176,20 +184,20 @@ function renderX() {
         key: `ship:${s.name}`,
         cls: 'is-ship',
         figure: shipPhoto(s, info),
-        name: s.name,
-        kind: info ? info.cls : s.type || 'type not identified',
-        brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : h('span', { class: 'dim' }, 'Not counted'), ` · ${s.reports.length > 1 ? `${s.reports.length} reports, latest` : 'reported'} ${since(s.ts)}`],
+        name: trf('shipName', s.name, s.name),
+        kind: info ? tr(info.cls) : s.type ? trv(s.type) : tr('type not identified'),
+        brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : h('span', { class: 'dim' }, tr('Not counted')), trf('shipReported', ` · ${s.reports.length > 1 ? `${s.reports.length} reports, latest` : 'reported'} ${since(s.ts)}`, s.reports.length, since(s.ts))],
         more: [
-          info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is, so nothing is counted for it.'),
-          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
-          info?.count ? h('p', { class: 'nums' }, info.count) : null,
-          h('p', { class: 'src' }, s.nodraw ? 'Not drawn: with no name, this may be a ship already listed.' : s.placed ? (s.area ? `Drawn as a zone along the ${s.area.replace(' of Cuba', '')}.` : `Drawn within about ${s.loose} nm of where the most precise report puts it.`) : 'No report names a place, so it is listed in the corner of the map and not drawn at a spot.'),
-          ...s.reports.map((r) => h('p', { class: 'seen' }, `“${r.quote}” `, h('span', { class: 'src' }, `${since(r.ts)} · `, r.url ? link(r.url, r.handle ? `@${r.handle}` : 'source') : 'source not linked'))),
+          info ? h('p', { class: 'can' }, tr(info.can)) : h('p', { class: 'can dim' }, tr('The report does not say what kind of ship this is, so nothing is counted for it.')),
+          info ? h('p', { class: 'arms' }, h('span', {}, tr('Weapons ')), tr(info.arms)) : null,
+          info?.count ? h('p', { class: 'nums' }, tr(info.count)) : null,
+          h('p', { class: 'src' }, s.nodraw ? tr('Not drawn: with no name, this may be a ship already listed.') : s.placed ? (s.area ? trf('drawnAlong', `Drawn as a zone along the ${s.area.replace(' of Cuba', '')}.`, s.area) : trf('drawnWithin', `Drawn within about ${s.loose} nm of where the most precise report puts it.`, s.loose)) : tr('No report names a place, so it is listed in the corner of the map and not drawn at a spot.')),
+          ...s.reports.map((r) => h('p', { class: 'seen' }, `“${r.quote}” `, h('span', { class: 'src' }, `${since(r.ts)} · `, r.url ? link(r.url, r.handle ? `@${r.handle}` : tr('source')) : tr('source not linked')))),
         ],
       });
     }),
   );
-  if (!ships.length) $('#ship-list').replaceChildren(h('li', { class: 'none' }, x.off ? 'Ship reports are off.' : 'No ship position reported in the past 48 hours.'));
+  if (!ships.length) $('#ship-list').replaceChildren(h('li', { class: 'none' }, x.off ? tr('Ship reports are off.') : tr('No ship position reported in the past 48 hours.')));
 }
 
 // ---------- the forces panel: photos, capacity figures, totals ----------
@@ -241,10 +249,10 @@ function forceCard({ key, cls, figure, name, kind, brief, more }) {
 
 const numbers = (troops, missiles, unit) =>
   h('span', { class: 'figs' },
-    troops ? h('b', {}, `${num(troops)} troops`) : null,
+    troops ? h('b', {}, trf('troops', `${num(troops)} troops`, num(troops))) : null,
     troops && missiles ? ' · ' : null,
-    missiles ? h('b', {}, `${num(missiles)} ${unit}`) : null,
-    !troops && !missiles ? h('span', { class: 'dim' }, 'No troops or missiles') : null,
+    missiles ? h('b', {}, `${num(missiles)} ${tr(unit)}`) : null,
+    !troops && !missiles ? h('span', { class: 'dim' }, tr('No troops or missiles')) : null,
   );
 
 // Aircraft get a photo of their type from Wikipedia. A plain outline stands in until it loads, and
@@ -287,9 +295,9 @@ function photo(titles, kind) {
   (async () => {
     for (const title of titles) {
       // Most photos are listed in photos.js. Anything else is asked of Wikipedia once.
-      if (PHOTOS[title]) return showPhoto(fig, PHOTOS[title], `Photo of a ${title}`, wikiPage(title), `${title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`);
+      if (PHOTOS[title]) return showPhoto(fig, PHOTOS[title], trf('photoOfType', `Photo of a ${title}`, title), wikiPage(title), trf('photoTypeCredit', `${title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`, title));
       const j = await summary(title);
-      if (wikiImage(j?.thumbnail?.source)) return showPhoto(fig, j.thumbnail.source, `Photo of a ${j.title}`, j.content_urls?.desktop?.page || wikiPage(title), `${j.title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`);
+      if (wikiImage(j?.thumbnail?.source)) return showPhoto(fig, j.thumbnail.source, trf('photoOfType', `Photo of a ${j.title}`, j.title), j.content_urls?.desktop?.page || wikiPage(title), trf('photoTypeCredit', `${j.title}. Photo of the type from Wikipedia, not of this particular aircraft. Click for the article and the photo's credit.`, j.title));
     }
   })();
   return fig;
@@ -300,7 +308,7 @@ function photo(titles, kind) {
 // class, or of an earlier ship with the same name, would mislead.
 function shipPhoto(s, info) {
   const fig = figure(info?.shape || 'ship');
-  fig.title = info ? `Outline of the class: ${info.cls}. No photo of this particular ship.` : 'Outline only: the report does not say what kind of ship this is.';
+  fig.title = info ? trf('outlineOfClass', `Outline of the class: ${info.cls}. No photo of this particular ship.`, tr(info.cls)) : tr('Outline only: the report does not say what kind of ship this is.');
   (async () => {
     for (const title of shipArticles(s.name, s.quote || '')) {
       const j = await summary(title);
@@ -311,7 +319,7 @@ function shipPhoto(s, info) {
       if (!isShip || /\b(was|were)\b/.test(first)) continue; // "was a ...": an earlier ship of the same name
       const src = PHOTOS[title] || j.thumbnail?.source;
       if (!wikiImage(src)) continue;
-      return showPhoto(fig, src, `Photo of ${j.title}`, j.content_urls?.desktop?.page || wikiPage(title), `${j.title}. Photo from this ship's own Wikipedia article. Click for the article and the photo's credit.`);
+      return showPhoto(fig, src, trf('photoOf', `Photo of ${j.title}`, j.title), j.content_urls?.desktop?.page || wikiPage(title), trf('photoShipCredit', `${j.title}. Photo from this ship's own Wikipedia article. Click for the article and the photo's credit.`, j.title));
     }
   })();
   return fig;
@@ -340,32 +348,32 @@ function renderForces() {
         key: `air:${type}`,
         cls: 'is-air',
         figure: photo(info ? [info.wiki] : [], 'air'),
-        name: info ? info.name : type === '?' ? 'Type not broadcast' : `Type ${type}`,
-        kind: `${info ? `${info.role} · ` : ''}${n} in view`,
-        brief: [info ? numbers(info.troops * n, info.missiles * n, 'missiles') : h('span', { class: 'dim' }, 'Not counted')],
+        name: info ? trv(info.name) : type === '?' ? tr('Type not broadcast') : trf('typeCode', `Type ${type}`, type),
+        kind: trf('inView', `${info ? `${info.role} · ` : ''}${n} in view`, info ? tr(info.role) : '', n),
+        brief: [info ? numbers(info.troops * n, info.missiles * n, 'missiles') : h('span', { class: 'dim' }, tr('Not counted'))],
         more: [
-          info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'No description for this type yet, so nothing is counted for it.'),
-          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
-          info && (info.troops || info.missiles) ? h('p', { class: 'nums' }, `Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.`) : null,
-          h('span', { class: 'src' }, `Callsigns: ${calls.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}`),
+          info ? h('p', { class: 'can' }, tr(info.can)) : h('p', { class: 'can dim' }, tr('No description for this type yet, so nothing is counted for it.')),
+          info ? h('p', { class: 'arms' }, h('span', {}, tr('Weapons ')), tr(info.arms)) : null,
+          info && (info.troops || info.missiles) ? h('p', { class: 'nums' }, trf('upToEach', `Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.`, info.troops, info.missiles)) : null,
+          h('span', { class: 'src' }, trf('callsigns', `Callsigns: ${calls.slice(0, 6).join(', ')}${n > 6 ? ` and ${n - 6} more` : ''}`, calls.slice(0, 6).join(', '), n - 6)),
         ],
       });
     }),
   );
-  if (!rows.length) $('#mil-list').replaceChildren(h('li', { class: 'none' }, state.aircraft?.ok ? 'No military aircraft visible between Florida and Jamaica right now.' : 'Waiting for aircraft data.'));
+  if (!rows.length) $('#mil-list').replaceChildren(h('li', { class: 'none' }, state.aircraft?.ok ? tr('No military aircraft visible between Florida and Jamaica right now.') : tr('Waiting for aircraft data.')));
 }
 
 
 // ---------- prediction markets: one large chart, two small ----------
 
-const RANGES = [['d', '24 hours', 'hours'], ['w', '7 days', 'days'], ['m', '30 days', 'days'], ['all', 'All', 'months']];
-const shortDate = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', year: 'numeric' });
-const dayMonth = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
+const RANGES = [['d', tr('24 hours'), 'hours'], ['w', tr('7 days'), 'days'], ['m', tr('30 days'), 'days'], ['all', tr('All'), 'months']];
+const shortDate = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short', year: 'numeric' });
+const dayMonth = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
 const pct = (v) => `${num(v, v < 10 ? 1 : 0)}%`;
 
 function daysLeft(ends) {
   const d = Math.ceil((Date.parse(ends) - Date.now()) / 864e5);
-  return d <= 0 ? 'closes today' : d === 1 ? 'closes tomorrow' : `${d} days left`;
+  return d <= 0 ? tr('closes today') : d === 1 ? tr('closes tomorrow') : trf('daysLeft', `${d} days left`, d);
 }
 
 function marketChart(m, big, marks) {
@@ -377,19 +385,19 @@ function marketChart(m, big, marks) {
   const lastDay = m.ends ? shortDate.format(new Date(Date.parse(m.ends) - 6 * 3600e3)) : '';
   const node = h('article', { class: `market${big ? ' is-big' : ''}` },
     h('header', {},
-      h('h3', {}, link(m.url, m.question)),
-      h('p', { class: 'now' }, h('b', {}, pct(m.prob)), h('span', {}, c == null ? 'no 24 h figure' : c === 0 ? 'flat in 24 h' : `${c > 0 ? '▲' : '▼'} ${num(Math.abs(c), 1)} pts in 24 h`)),
+      h('h3', {}, link(m.url, [m.question, enMark(true)])),
+      h('p', { class: 'now' }, h('b', {}, pct(m.prob)), h('span', {}, c == null ? tr('no 24 h figure') : c === 0 ? tr('flat in 24 h') : trf('ptsIn24h', `${c > 0 ? '▲' : '▼'} ${num(Math.abs(c), 1)} pts in 24 h`, c > 0 ? '▲' : '▼', num(Math.abs(c), 1)))),
     ),
     box,
     h('p', { class: 'cap' },
       m.ends ? h('b', {}, `${daysLeft(m.ends)}. `) : null,
-      m.ends ? `Closes ${lastDay}. ` : '',
-      `$${num(m.volume24 || 0)} traded in the past day, $${num(m.volume)} in all.`,
+      m.ends ? trf('closesOn', `Closes ${lastDay}. `, lastDay) : '',
+      trf('tradedDay', `$${num(m.volume24 || 0)} traded in the past day, $${num(m.volume)} in all.`, num(m.volume24 || 0), num(m.volume)),
     ),
-    big && m.rules ? h('p', { class: 'cap rules' }, h('b', {}, 'What counts as yes: '), m.rules) : null,
+    big && m.rules ? h('p', { class: 'cap rules' }, h('b', {}, tr('What counts as yes: ')), ES ? [enMark(true), ' '] : null, m.rules) : null,
   );
-  if (series?.length > 1) queueMicrotask(() => lineChart(box, series, { fmt: pct, zero: false, height: big ? 240 : 130, span, marks: big ? marks : [], label: `${m.question} Chance of yes` }));
-  else box.replaceWith(h('p', { class: 'cap' }, 'No price history for this range.'));
+  if (series?.length > 1) queueMicrotask(() => lineChart(box, series, { fmt: pct, zero: false, height: big ? 240 : 130, span, marks: big ? marks : [], label: trf('chanceOfYes', `${m.question} Chance of yes`, m.question) }));
+  else box.replaceWith(h('p', { class: 'cap' }, tr('No price history for this range.')));
   return node;
 }
 
@@ -408,7 +416,7 @@ function renderMarkets(r) {
     .sort((x, y) => y.outlets.length - x.outlets.length)
     .slice(0, 5)
     .sort((x, y) => x.first - y.first)
-    .map((st, i) => ({ t: st.first, n: i + 1, title: st.lead.title, url: st.lead.url }));
+    .map((st, i) => ({ t: st.first, n: i + 1, title: asWritten(st.lead), url: st.lead.url, en: inEnglish(st.lead) }));
 
   const sig = JSON.stringify([state.range, pickd.map((m) => [m.question, m.prob, m.change24, m.hist?.[state.range]?.at(-1)]), marks.map((x) => [x.t, x.title]), mk.ladders, mk.bigTrades]);
   if (sig === marketsSig) return;
@@ -418,8 +426,8 @@ function renderMarkets(r) {
     ...pickd.slice(0, 1).map((m) => marketChart(m, true, marks)),
     ...(marks.length
       ? [h('div', { class: 'marks' },
-          h('p', { class: 'cap' }, 'Numbered marks on the chart: when each event was first reported.'),
-          h('ol', {}, marks.map((x) => h('li', {}, h('time', {}, `${dayMonth.format(new Date(x.t))}, ${hhmm.format(new Date(x.t))}`), link(x.url, x.title)))),
+          h('p', { class: 'cap' }, tr('Numbered marks on the chart: when each event was first reported.')),
+          h('ol', {}, marks.map((x) => h('li', {}, h('time', {}, `${dayMonth.format(new Date(x.t))}, ${hhmm.format(new Date(x.t))}`), link(x.url, [x.title, enMark(x.en)])))),
         )]
       : []),
   );
@@ -427,84 +435,84 @@ function renderMarkets(r) {
 
   // The same question asked with several deadlines: when bettors expect it, not only whether.
   $('#mk-ladders').replaceChildren(
-    ...(mk.ladders?.length ? [h('h3', { class: 'xh' }, 'Odds by deadline')] : []),
+    ...(mk.ladders?.length ? [h('h3', { class: 'xh' }, tr('Odds by deadline'))] : []),
     ...(mk.ladders || []).map((l) =>
       h('article', { class: 'ladder' },
-        h('h4', {}, link(l.url, l.title)),
-        h('ul', {}, l.steps.map((st) => h('li', {}, h('span', { class: 'by' }, `by ${shortDate.format(new Date(Date.parse(st.ends) - 6 * 3600e3))}`), h('span', { class: 'bar' }, h('i', { style: `width:${Math.max(1, st.prob)}%` })), h('b', {}, pct(st.prob))))),
+        h('h4', {}, link(l.url, [l.title, enMark(true)])),
+        h('ul', {}, l.steps.map((st) => h('li', {}, h('span', { class: 'by' }, trf('byDate', `by ${shortDate.format(new Date(Date.parse(st.ends) - 6 * 3600e3))}`, shortDate.format(new Date(Date.parse(st.ends) - 6 * 3600e3)))), h('span', { class: 'bar' }, h('i', { style: `width:${Math.max(1, st.prob)}%` })), h('b', {}, pct(st.prob))))),
       ),
     ),
   );
 
   const trades = mk.bigTrades || [];
   $('#mk-trades').replaceChildren(
-    h('h3', { class: 'xh' }, 'Largest bets'),
+    h('h3', { class: 'xh' }, tr('Largest bets')),
     trades.length
-      ? h('ul', {}, trades.slice(0, 6).map((t) => h('li', {}, h('b', {}, `$${num(t.cash)}`), h('span', {}, h('em', { class: t.outcome === 'Yes' ? 'yes' : 'no' }, `${t.side} ${t.outcome}`), ` at ${num(t.price, 1)}¢ · `, link(t.url, t.question)), h('span', { class: 'when' }, since(t.ts)))))
-      : h('p', { class: 'cap' }, 'No single trade of $1,000 or more seen yet.'),
-    h('p', { class: 'cap' }, 'Largest single trades of the past day that the collector has seen, on the three markets charted above. A share pays $1 if its side wins, so buying No at 80¢ is a bet that it will not happen. A large bet shows conviction, not knowledge.'),
+      ? h('ul', {}, trades.slice(0, 6).map((b) => h('li', {}, h('b', {}, `$${num(b.cash)}`), h('span', {}, h('em', { class: b.outcome === 'Yes' ? 'yes' : 'no' }, trf('betSide', `${b.side} ${b.outcome}`, b.side, b.outcome)), trf('atPrice', ` at ${num(b.price, 1)}¢ · `, num(b.price, 1)), link(b.url, [b.question, enMark(true)])), h('span', { class: 'when' }, since(b.ts)))))
+      : h('p', { class: 'cap' }, tr('No single trade of $1,000 or more seen yet.')),
+    h('p', { class: 'cap' }, tr('Largest single trades of the past day that the collector has seen, on the three markets charted above. A share pays $1 if its side wins, so buying No at 80¢ is a bet that it will not happen. A large bet shows conviction, not knowledge.')),
   );
 }
 
 // ---------- warning signs: one small tile each, opening to its detail ----------
 
-const CAUSE = { special: 'Special operations', space: 'Space launch', vip: 'VIP travel', other: 'Reason not routine', volume: 'traffic volume', weather: 'weather', routine: 'staffing or equipment' };
-const TFR_KIND = { vip: 'VIP travel', security: 'Security', special: 'Special', hazards: 'Hazard', 'uas public gathering': 'Drone ban at an event' };
-const SURGE_SERIES = [{ key: 'tanker', name: 'Tankers', color: '#338ced' }, { key: 'airlift', name: 'Transports', color: '#00a888' }, { key: 'watch', name: 'Surveillance', color: '#9887ef' }];
-const FLIGHT_SERIES = [{ key: 'havana', name: 'American Airlines to Havana', color: '#338ced' }, { key: 'american', name: 'American Airlines elsewhere in Cuba', color: '#00a888' }, { key: 'other', name: 'Other US airlines', color: '#9887ef' }];
-const RANKS = ['No warning', 'Take care', 'Avoid non-essential travel', 'Avoid all travel'];
-const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const CAUSE = { special: tr('Special operations'), space: tr('Space launch'), vip: tr('VIP travel'), other: tr('Reason not routine'), volume: tr('traffic volume'), weather: tr('weather'), routine: tr('staffing or equipment') };
+const TFR_KIND = { vip: tr('VIP travel'), security: tr('Security'), special: tr('Special'), hazards: tr('Hazard'), 'uas public gathering': tr('Drone ban at an event') };
+const SURGE_SERIES = [{ key: 'tanker', name: tr('Tankers'), color: '#338ced' }, { key: 'airlift', name: tr('Transports'), color: '#00a888' }, { key: 'watch', name: tr('Surveillance'), color: '#9887ef' }];
+const FLIGHT_SERIES = [{ key: 'havana', name: tr('American Airlines to Havana'), color: '#338ced' }, { key: 'american', name: tr('American Airlines elsewhere in Cuba'), color: '#00a888' }, { key: 'other', name: tr('Other US airlines'), color: '#9887ef' }];
+const RANKS = [tr('No warning'), tr('Take care'), tr('Avoid non-essential travel'), tr('Avoid all travel')];
+const clock = new Intl.DateTimeFormat(LOCALE, { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const cap = (text) => h('p', { class: 'cap' }, text);
-const stale = (sig) => (sig && !sig.ok && sig.at ? h('p', { class: 'cap warn' }, `Could not be read just now. Showing the reading of ${clock.format(new Date(sig.at))}.`) : null);
+const stale = (sig) => (sig && !sig.ok && sig.at ? h('p', { class: 'cap warn' }, trf('staleReading', `Could not be read just now. Showing the reading of ${clock.format(new Date(sig.at))}.`, clock.format(new Date(sig.at)))) : null);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // Each returns { id, label, state, big, sub, detail: [nodes], after() } for one tile.
 function signAirspace(f, now) {
-  const t = { id: 'air', label: 'Airspace notices', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  const t = { id: 'air', label: tr('Airspace notices'), state: 'unknown', big: tr('Not read yet'), sub: '', detail: [] };
   if (!f?.parts) return t;
   const r = faaReading(f, now);
   const special = (f.advisories || []).filter((x) => x.cause === 'special');
   t.state = r.prohibition ? 'alarm' : r.special.length || r.cuba.length ? 'changed' : 'normal';
-  t.big = r.cuba.length ? 'A US security notice names Cuba' : special.length ? `${plural(special.length, 'flight reroute')} for "special operations"` : 'Nothing unusual in force';
+  t.big = r.cuba.length ? tr('A US security notice names Cuba') : special.length ? trf('reroutesSpecial', `${plural(special.length, 'flight reroute')} for "special operations"`, special.length) : tr('Nothing unusual in force');
   const ends = special.map((x) => x.ends).filter(Boolean).sort().pop();
   const lastEnd = (f.advisories || []).map((x) => x.ends).filter(Boolean).sort().pop();
   t.sub = special.length
-    ? `Around Miami, from the FAA (Federal Aviation Administration).${ends ? ` In force until ${hhmm.format(new Date(ends))} Havana time.` : ''}`
-    : 'Flight routes and restrictions between Florida and Cuba, from the FAA (Federal Aviation Administration).';
-  const quiet = ['volume', 'weather', 'routine'].filter((c) => f.counts?.[c]).map((c) => `${f.counts[c]} for ${CAUSE[c]}`);
+    ? trf('aroundMiami', `Around Miami, from the FAA (Federal Aviation Administration).${ends ? ` In force until ${hhmm.format(new Date(ends))} Havana time.` : ''}`, ends ? hhmm.format(new Date(ends)) : null)
+    : tr('Flight routes and restrictions between Florida and Cuba, from the FAA (Federal Aviation Administration).');
+  const quiet = ['volume', 'weather', 'routine'].filter((c) => f.counts?.[c]).map((c) => trf('countFor', `${f.counts[c]} for ${CAUSE[c]}`, f.counts[c], CAUSE[c]));
   t.detail = [
     stale(f),
-    h('h4', {}, 'Changed flight routes'),
-    f.parts.advisories !== true ? cap('Route advisories could not be read.') : f.advisories.length
+    h('h4', {}, tr('Changed flight routes')),
+    f.parts.advisories !== true ? cap(tr('Route advisories could not be read.')) : f.advisories.length
       ? [
-          lastEnd ? cap(`${f.advisories.length === 1 ? 'In force' : 'All in force'} until ${clock.format(new Date(lastEnd))} Havana time${f.advisories.some((x) => x.extension) ? `, with a ${f.advisories.find((x) => x.extension).extension} chance of being extended` : ''}.`) : null,
+          lastEnd ? cap(trf('inForceUntil', `${f.advisories.length === 1 ? 'In force' : 'All in force'} until ${clock.format(new Date(lastEnd))} Havana time${f.advisories.some((x) => x.extension) ? `, with a ${f.advisories.find((x) => x.extension).extension} chance of being extended` : ''}.`, f.advisories.length, clock.format(new Date(lastEnd)), f.advisories.find((x) => x.extension)?.extension)) : null,
           h('ul', { class: 'rows tight' }, f.advisories.map((x) => {
             // The reason is in the heading, so the sentence that repeats it is dropped from each row.
             const extra = x.cause === 'special' ? x.why.replace(/(this (route |playbook )?is |route )?(issued|implemented) due to special operations\.?/gi, '').replace(/due to special operations/gi, '').replace(/\s+([.,])/g, '$1').trim() : x.why;
             return h('li', {},
               x.cause === 'special' ? h('span', { class: 'sw', style: 'background:var(--changed)' }) : h('span', { class: 'tagc' }, CAUSE[x.cause]),
-              h('div', {}, link(x.url, x.name), extra ? h('span', { class: 'cap' }, ` ${extra}`) : null),
-              h('span', { class: 'when' }, x.ends && x.ends !== lastEnd ? `until ${hhmm.format(new Date(x.ends))}` : ''),
+              h('div', {}, link(x.url, x.name), extra ? h('span', { class: 'cap' }, ` ${extra}`) : null, enMark(true)),
+              h('span', { class: 'when' }, x.ends && x.ends !== lastEnd ? trf('untilTime', `until ${hhmm.format(new Date(x.ends))}`, hhmm.format(new Date(x.ends))) : ''),
             );
           })),
         ]
-      : cap('No route advisory in force gives a reason other than volume, weather or staffing.'),
-    quiet.length ? cap(`Also in force and routine: ${quiet.join(', ')}.`) : null,
-    cap('Orange marks a route changed for "special operations". The FAA does not say what those are, and rocket launches and presidential travel restrict the same airspace. Names in capitals are navigation points.'),
-    h('h4', {}, 'US security notices to airlines'),
-    f.parts.kicz !== true ? cap('The list of notices could not be read.') : f.kicz.cuba.length
-      ? h('ul', { class: 'rows stack' }, f.kicz.cuba.map((k) => h('li', {}, h('span', { class: 'tagc is-special' }, 'Names Cuba'), h('div', {}, link(k.url, k.title), k.firstSeen ? h('p', { class: 'when' }, `New ${since(k.firstSeen)}.`) : null))))
-      : cap(`None names Cuba, out of ${f.kicz.total} in force worldwide.${f.kicz.nearby.length ? ` Nearest: ${f.kicz.nearby.map((k) => k.title.replace(/^KICZ NOTAM\s*/i, '').replace(/\s*-?\s*Security\s*-?\s*United States of America\s*/i, ' ').replace(/\s+/g, ' ').trim()).slice(0, 2).join('; ')}.` : ''}`),
-    h('h4', {}, 'Flight restrictions in Florida and Puerto Rico'),
-    f.parts.tfrs !== true ? cap('The list of restrictions could not be read.') : f.tfrs.length
-      ? h('ul', { class: 'rows tight' }, f.tfrs.slice(0, 7).map((x) => h('li', {}, h('span', { class: 'tagc' }, TFR_KIND[x.type] || x.type), h('div', {}, link(x.url, x.where.split(',').slice(0, 2).join(',').replace(/\b([A-Z])([A-Z]{2,})\b/g, (m, c1, c2) => c1 + c2.toLowerCase()).replace(/\bFL\b/, 'Florida').replace(/\bPR\b/, 'Puerto Rico'))), h('span', { class: 'when' }, x.created ? `since ${dayMonth.format(new Date(`${x.created}T12:00:00Z`))}` : ''))))
-      : cap('None in force.'),
+      : cap(tr('No route advisory in force gives a reason other than volume, weather or staffing.')),
+    quiet.length ? cap(trf('alsoRoutine', `Also in force and routine: ${quiet.join(', ')}.`, quiet.join(', '))) : null,
+    cap(tr('Orange marks a route changed for "special operations". The FAA does not say what those are, and rocket launches and presidential travel restrict the same airspace. Names in capitals are navigation points.')),
+    h('h4', {}, tr('US security notices to airlines')),
+    f.parts.kicz !== true ? cap(tr('The list of notices could not be read.')) : f.kicz.cuba.length
+      ? h('ul', { class: 'rows stack' }, f.kicz.cuba.map((k) => h('li', {}, h('span', { class: 'tagc is-special' }, tr('Names Cuba')), h('div', {}, link(k.url, [k.title, enMark(true)]), k.firstSeen ? h('p', { class: 'when' }, trf('newSince', `New ${since(k.firstSeen)}.`, since(k.firstSeen))) : null))))
+      : cap(trf('noneNamesCuba', `None names Cuba, out of ${f.kicz.total} in force worldwide.${f.kicz.nearby.length ? ` Nearest: ${f.kicz.nearby.map((k) => k.title.replace(/^KICZ NOTAM\s*/i, '').replace(/\s*-?\s*Security\s*-?\s*United States of America\s*/i, ' ').replace(/\s+/g, ' ').trim()).slice(0, 2).join('; ')}.` : ''}`, f.kicz.total, f.kicz.nearby.map((k) => k.title.replace(/^KICZ NOTAM\s*/i, '').replace(/\s*-?\s*Security\s*-?\s*United States of America\s*/i, ' ').replace(/\s+/g, ' ').trim()).slice(0, 2).join('; '))),
+    h('h4', {}, tr('Flight restrictions in Florida and Puerto Rico')),
+    f.parts.tfrs !== true ? cap(tr('The list of restrictions could not be read.')) : f.tfrs.length
+      ? h('ul', { class: 'rows tight' }, f.tfrs.slice(0, 7).map((x) => h('li', {}, h('span', { class: 'tagc' }, TFR_KIND[x.type] || x.type), h('div', {}, link(x.url, x.where.split(',').slice(0, 2).join(',').replace(/\b([A-Z])([A-Z]{2,})\b/g, (m, c1, c2) => c1 + c2.toLowerCase()).replace(/\bFL\b/, 'Florida').replace(/\bPR\b/, 'Puerto Rico'))), h('span', { class: 'when' }, x.created ? trf('sinceDate', `since ${dayMonth.format(new Date(`${x.created}T12:00:00Z`))}`, dayMonth.format(new Date(`${x.created}T12:00:00Z`))) : ''))))
+      : cap(tr('None in force.')),
   ];
   return t;
 }
 
 function signFlights(cf, now) {
-  const t = { id: 'flights', label: 'American Airlines to Havana', state: 'unknown', big: 'Counting has just started', sub: 'American Airlines and other US airlines, into and out of Havana and other Cuban airports.', detail: [] };
+  const t = { id: 'flights', label: tr('American Airlines to Havana'), state: 'unknown', big: tr('Counting has just started'), sub: tr('American Airlines and other US airlines, into and out of Havana and other Cuban airports.'), detail: [] };
   const r = cubaFlightsReading(cf, now);
   if (!r) return t;
   const inbound = r.inAir.filter((x) => x.dir === 'to');
@@ -513,119 +521,120 @@ function signFlights(cf, now) {
   const ground = cf.ground || [];
   const where = [...new Set(ground.map((g) => g.airport))];
   t.big = ground.length
-    ? `${plural(ground.length, 'US airliner')} on the ground in ${where.length === 1 ? where[0] : 'Cuba'} now`
+    ? trf('onGroundNow', `${plural(ground.length, 'US airliner')} on the ground in ${where.length === 1 ? where[0] : 'Cuba'} now`, ground.length, where.length === 1 ? where[0] : 'Cuba')
     : toHavana
-    ? `${toHavana.call} is heading to ${toHavana.airport} now`
-    : r.lastHavana ? `Last flight to Havana: ${r.lastHavana.call}, ${since(r.lastHavana.at)}`
-      : r.last ? `Last US airline flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`;
+    ? trf('headingTo', `${toHavana.call} is heading to ${toHavana.airport} now`, toHavana.call, toHavana.airport)
+    : r.lastHavana ? trf('lastToHavana', `Last flight to Havana: ${r.lastHavana.call}, ${since(r.lastHavana.at)}`, r.lastHavana.call, since(r.lastHavana.at))
+      : r.last ? trf('lastFlightInTile', `Last US airline flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}`, r.last.call, r.last.airport, since(r.last.at)) : trf('noneSinceCounting', `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`, hhmm.format(new Date(cf.since)), dayMonth.format(new Date(cf.since)));
   const w = cf.watching;
   const unwatched = (cf.schedule || []).some((x) => x.status === 'unwatched');
   t.sub = [
-    ground.length ? `${ground.map((g) => `${g.call} at ${g.airport} since ${hhmm.format(new Date(g.since))}`).join(', ')}.` : 'None on the ground in Cuba now, as far as the data shows.',
-    r.missing.length ? `Missing today: ${r.missing.map((x) => x.call).join(', ')}.` : '',
-    r.usualHavana != null ? `Today: ${r.today.havana || 0} of the usual ${r.usualHavana} to Havana so far${unwatched ? ', but the watch only began partway through today' : ''}.` : `Today: ${r.today.havana || 0} to Havana so far.`,
+    ground.length ? `${ground.map((g) => trf('atSince', `${g.call} at ${g.airport} since ${hhmm.format(new Date(g.since))}`, g.call, g.airport, hhmm.format(new Date(g.since)))).join(', ')}.` : tr('None on the ground in Cuba now, as far as the data shows.'),
+    r.missing.length ? trf('missingToday', `Missing today: ${r.missing.map((x) => x.call).join(', ')}.`, r.missing.map((x) => x.call).join(', ')) : '',
+    r.usualHavana != null ? trf('todayOfUsual', `Today: ${r.today.havana || 0} of the usual ${r.usualHavana} to Havana so far${unwatched ? ', but the watch only began partway through today' : ''}.`, r.today.havana || 0, r.usualHavana, unwatched) : trf('todaySoFar', `Today: ${r.today.havana || 0} to Havana so far.`, r.today.havana || 0),
   ].filter(Boolean).join(' ');
   const box = h('div', { class: 'chart' });
   const days = cf.days.map((d) => ({ d: d.d, havana: d.havana || 0, american: d.american - (d.havana || 0), other: d.other }));
   const range = cf.archive ? `${dayMonth.format(new Date(`${cf.archive.from}T12:00:00Z`))} to ${dayMonth.format(new Date(`${cf.archive.to}T12:00:00Z`))}` : '';
   t.detail = [
-    cap('An attack is unlikely while American airliners and their crews are on the ground in Cuba. American Airlines flies Miami to Havana about six times a day. If those flights stop coming, that is worth noticing.'),
-    h('h4', {}, 'On the ground in Cuba now'),
+    cap(tr('An attack is unlikely while American airliners and their crews are on the ground in Cuba. American Airlines flies Miami to Havana about six times a day. If those flights stop coming, that is worth noticing.')),
+    h('h4', {}, tr('On the ground in Cuba now')),
     ground.length
-      ? h('ul', { class: 'rows tight' }, ground.map((g) => h('li', {}, h('span', { class: 'sw', style: 'background:#338ced' }), h('div', {}, `${g.call} · ${g.airline} · ${g.airport}`), h('span', { class: 'when' }, `in since ${hhmm.format(new Date(g.since))}`))))
-      : cap('No US airline aircraft, as far as the data shows.'),
-    cap('Nothing is seen on the ground itself. An aircraft counts as on the ground from when it passes out of view heading in until the same aircraft is seen coming back out, for up to five hours. They normally turn round in one to two hours, and none stays overnight.'),
-    h('h4', {}, "Today's regular flights to Havana"),
+      ? h('ul', { class: 'rows tight' }, ground.map((g) => h('li', {}, h('span', { class: 'sw', style: 'background:#338ced' }), h('div', {}, `${g.call} · ${g.airline} · ${trv(g.airport)}`), h('span', { class: 'when' }, trf('inSince', `in since ${hhmm.format(new Date(g.since))}`, hhmm.format(new Date(g.since)))))))
+      : cap(tr('No US airline aircraft, as far as the data shows.')),
+    cap(tr('Nothing is seen on the ground itself. An aircraft counts as on the ground from when it passes out of view heading in until the same aircraft is seen coming back out, for up to five hours. They normally turn round in one to two hours, and none stays overnight.')),
+    h('h4', {}, tr("Today's regular flights to Havana")),
     (cf.schedule || []).length
       ? h('ul', { class: 'rows tight' }, cf.schedule.map((x) => h('li', {},
-          h('span', { class: `tagc${x.status === 'missing' ? ' is-special' : ''}` }, { seen: 'Seen', missing: 'Missing', due: 'Due', unwatched: 'Not watched' }[x.status]),
+          h('span', { class: `tagc${x.status === 'missing' ? ' is-special' : ''}` }, { seen: tr('Seen'), missing: tr('Missing'), due: tr('Due'), unwatched: tr('Not watched') }[x.status]),
           h('div', {}, `${x.call} · ${x.airline}`),
-          h('span', { class: 'when' }, x.seen ? `passed at ${hhmm.format(new Date(x.seen))}` : `usually ${String(Math.floor(x.usual / 60)).padStart(2, '0')}:${String(x.usual % 60).padStart(2, '0')}`),
+          h('span', { class: 'when' }, x.seen ? trf('passedAt', `passed at ${hhmm.format(new Date(x.seen))}`, hhmm.format(new Date(x.seen))) : trf('usuallyAt', `usually ${String(Math.floor(x.usual / 60)).padStart(2, '0')}:${String(x.usual % 60).padStart(2, '0')}`, `${String(Math.floor(x.usual / 60)).padStart(2, '0')}:${String(x.usual % 60).padStart(2, '0')}`)),
         )))
-      : cap('A timetable needs three full days of counting.'),
-    (cf.schedule || []).length ? cap('The timetable is learned from the past week: a flight number seen heading to Havana on most days, with its usual time in Havana time. A flight counts as missing once it is 90 minutes late. "Not watched" means this site was not yet counting at that hour. Two missing in a day sets Airspace to Changed.') : null,
-    h('h4', {}, 'Flights seen in the past two days'),
+      : cap(tr('A timetable needs three full days of counting.')),
+    (cf.schedule || []).length ? cap(tr('The timetable is learned from the past week: a flight number seen heading to Havana on most days, with its usual time in Havana time. A flight counts as missing once it is 90 minutes late. "Not watched" means this site was not yet counting at that hour. Two missing in a day sets Airspace to Changed.')) : null,
+    h('h4', {}, tr('Flights seen in the past two days')),
     cf.flights.length
-      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 16).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? 'In' : 'Out'), h('div', {}, `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
-      : cap('None yet. A flight is listed about half an hour after it passes out of view.'),
-    h('h4', {}, 'US airline flights into Cuba, by day'),
+      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 16).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? tr('In') : tr('Out')), h('div', {}, trf('flightRow', `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`, x.call, x.airline, x.dir, x.airport)), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
+      : cap(tr('None yet. A flight is listed about half an hour after it passes out of view.')),
+    h('h4', {}, tr('US airline flights into Cuba, by day')),
     box,
     h('ul', { class: 'legend' }, FLIGHT_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
-    cap(`${range ? `Days from ${range} were read from the adsb.lol archive of aircraft tracks. ` : ''}This site has counted for itself since ${clock.format(new Date(cf.since))} Havana time. Airline routes are not published for free, so a flight is recognised by its path: receivers lose Havana flights about 80 nautical miles north of the city, so times are when a flight passed out of view or came back into it, about 20 minutes from landing or take-off. A day's count can be off by one or two.`),
+    cap(trf('flightsHow', `${range ? `Days from ${range} were read from the adsb.lol archive of aircraft tracks. ` : ''}This site has counted for itself since ${clock.format(new Date(cf.since))} Havana time. Airline routes are not published for free, so a flight is recognised by its path: receivers lose Havana flights about 80 nautical miles north of the city, so times are when a flight passed out of view or came back into it, about 20 minutes from landing or take-off. A day's count can be off by one or two.`, cf.archive ? [dayMonth.format(new Date(`${cf.archive.from}T12:00:00Z`)), dayMonth.format(new Date(`${cf.archive.to}T12:00:00Z`))] : null, clock.format(new Date(cf.since)))),
   ];
-  t.after = () => barChart(box, days, FLIGHT_SERIES, { height: 120, slots: 21, unit: 'flights in', label: 'US airline flights into Cuba per day' });
+  t.after = () => barChart(box, days, FLIGHT_SERIES, { height: 120, slots: 21, unit: tr('flights in'), label: tr('US airline flights into Cuba per day') });
   return t;
 }
 
 function signTankers(surge) {
-  const t = { id: 'tank', label: 'Tankers and transports', state: 'unknown', big: 'Counting has just started', sub: 'US military refuelling and cargo aircraft between Florida and the Caribbean.', detail: [] };
+  const t = { id: 'tank', label: tr('Tankers and transports'), state: 'unknown', big: tr('Counting has just started'), sub: tr('US military refuelling and cargo aircraft between Florida and the Caribbean.'), detail: [] };
   if (!surge?.days?.length) return t;
   const r = tankerSurge(surge);
   const today = surge.days.find((d) => d.d === surge.today) || { tanker: 0, airlift: 0, watch: 0 };
   t.state = r?.high ? 'changed' : 'normal';
-  t.big = `${plural(today.tanker, 'tanker')}, ${plural(today.airlift, 'transport')} today`;
+  t.big = trf('tankersTile', `${plural(today.tanker, 'tanker')}, ${plural(today.airlift, 'transport')} today`, today.tanker, today.airlift);
   const full = surge.days.filter((d) => d.d !== surge.today && d.runs >= 100).length;
-  t.sub = r?.usual != null ? `Usual: ${r.usual} tankers a day.${r.high ? ' That is a surge.' : ''}` : 'US military refuelling and cargo aircraft between Florida and the Caribbean. No usual level yet.';
+  t.sub = r?.usual != null ? trf('usualTankers', `Usual: ${r.usual} tankers a day.${r.high ? ' That is a surge.' : ''}`, r.usual, r.high) : tr('US military refuelling and cargo aircraft between Florida and the Caribbean. No usual level yet.');
   const box = h('div', { class: 'chart' });
   t.detail = [
-    cap('Refuelling tankers and transports gather before an operation, and they fly with transponders on. Each figure is the number of different aircraft seen in a day, Havana time.'),
+    cap(tr('Refuelling tankers and transports gather before an operation, and they fly with transponders on. Each figure is the number of different aircraft seen in a day, Havana time.')),
     box,
     h('ul', { class: 'legend' }, SURGE_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
-    cap(`Counted since ${clock.format(new Date(surge.since))} Havana time. ${full < 7 ? `A usual level needs a week of full days: ${full} so far. Until then, 10 or more tankers in a day counts as a surge.` : 'Three times the usual number of tankers, and at least 6, counts as a surge.'} Aircraft flying with transponders off are not seen.`),
+    cap(trf('countedSince', `Counted since ${clock.format(new Date(surge.since))} Havana time. ${full < 7 ? `A usual level needs a week of full days: ${full} so far. Until then, 10 or more tankers in a day counts as a surge.` : 'Three times the usual number of tankers, and at least 6, counts as a surge.'} Aircraft flying with transponders off are not seen.`, clock.format(new Date(surge.since)), full)),
   ];
-  t.after = () => barChart(box, surge.days, SURGE_SERIES, { height: 130, label: 'Military tankers, transports and surveillance aircraft seen per day' });
+  t.after = () => barChart(box, surge.days, SURGE_SERIES, { height: 130, label: tr('Military tankers, transports and surveillance aircraft seen per day') });
   return t;
 }
 
 function signAdvice(sg) {
-  const us = sg.travel?.level ? [{ country: 'United States', rank: sg.travel.level - 1, text: `Level ${sg.travel.level} of 4${sg.travel.departure ? `, embassy departure ${sg.travel.departure}` : ''}`, changed: sg.travel.changed, url: sg.travel.url }] : [];
+  const us = sg.travel?.level ? [{ country: 'United States', rank: sg.travel.level - 1, text: trf('levelOf4', `Level ${sg.travel.level} of 4${sg.travel.departure ? `, embassy departure ${sg.travel.departure}` : ''}`, sg.travel.level, sg.travel.departure), ours: true, changed: sg.travel.changed, url: sg.travel.url }] : [];
   const adv = [...us, ...(sg.advisories?.items || [])];
-  const t = { id: 'adv', label: 'Travel advice', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  const t = { id: 'adv', label: tr('Travel advice'), state: 'unknown', big: tr('Not read yet'), sub: '', detail: [] };
   if (!adv.length) return t;
   const top = adv.filter((x) => x.rank === 3);
   t.state = sg.travel?.departure === 'ordered' ? 'alarm' : top.length || sg.travel?.departure ? 'changed' : 'normal';
-  t.big = sg.travel?.departure ? `US embassy departure ${sg.travel.departure}` : top.length ? `${top.map((x) => x.country).join(' and ')}: avoid all travel` : 'No government says leave';
-  t.sub = adv.map((x) => `${x.country.replace('United States', 'US').replace('United Kingdom', 'UK')} ${x.rank + 1} of 4`).join(' · ');
+  t.big = sg.travel?.departure ? trf('embassyDeparture', `US embassy departure ${sg.travel.departure}`, sg.travel.departure) : top.length ? trf('avoidAllTravel', `${top.map((x) => x.country).join(' and ')}: avoid all travel`, top.map((x) => x.country)) : tr('No government says leave');
+  t.sub = adv.map((x) => trf('countryRank', `${x.country.replace('United States', 'US').replace('United Kingdom', 'UK')} ${x.rank + 1} of 4`, x.country, x.rank + 1)).join(' · ');
   t.detail = [
     stale(sg.advisories),
-    cap('A government that tells its citizens to leave, or pulls embassy staff out, often acts on warnings the public has not seen.'),
+    cap(tr('A government that tells its citizens to leave, or pulls embassy staff out, often acts on warnings the public has not seen.')),
     h('ul', { class: 'advice' }, adv.map((x) => h('li', {},
-      h('b', {}, link(x.url, x.country)),
-      h('span', { class: 'steps', role: 'img', 'aria-label': `${x.rank + 1} of 4` }, [0, 1, 2, 3].map((k) => h('i', { class: k <= x.rank ? (x.rank === 3 ? 'on top' : 'on') : '' }))),
-      h('span', { class: 'say' }, x.text),
-      h('span', { class: 'when' }, x.changed ? `changed ${(Date.now() - Date.parse(x.changed) > 300 * 864e5 ? shortDate : dayMonth).format(new Date(x.changed))}` : ''),
+      h('b', {}, link(x.url, trv(x.country))),
+      h('span', { class: 'steps', role: 'img', 'aria-label': trf('nOf4', `${x.rank + 1} of 4`, x.rank + 1) }, [0, 1, 2, 3].map((k) => h('i', { class: k <= x.rank ? (x.rank === 3 ? 'on top' : 'on') : '' }))),
+      // A government's wording that the dictionary does not know stays as the collector gave it, marked.
+      h('span', { class: 'say' }, trv(x.text), enMark(!x.ours && trv(x.text) === x.text)),
+      h('span', { class: 'when' }, x.changed ? trf('changedOn', `changed ${(Date.now() - Date.parse(x.changed) > 300 * 864e5 ? shortDate : dayMonth).format(new Date(x.changed))}`, (Date.now() - Date.parse(x.changed) > 300 * 864e5 ? shortDate : dayMonth).format(new Date(x.changed))) : ''),
     ))),
-    cap(`Four steps: ${RANKS.join(', ')}. The current advice is mostly about shortages and blackouts. What to watch for is a move to the last step, or an ordered departure of US embassy staff.`),
+    cap(trf('fourSteps', `Four steps: ${RANKS.join(', ')}. The current advice is mostly about shortages and blackouts. What to watch for is a move to the last step, or an ordered departure of US embassy staff.`, RANKS.join(', '))),
   ];
   return t;
 }
 
 function signFleet(fleet, now) {
   const posts = fleet?.posts || [];
-  const t = { id: 'fleet', label: 'Navy ships nearby', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  const t = { id: 'fleet', label: tr('Navy ships nearby'), state: 'unknown', big: tr('Not read yet'), sub: '', detail: [] };
   if (!posts.length) return t;
   const p0 = posts[0];
   const near = fleetNear(fleet, now);
   t.state = near?.big.length ? 'changed' : 'normal';
-  t.big = near?.big.length ? `${near.big.map((x) => x.name).join(', ')} in the ${near.big[0].region}` : `${plural(p0.near, 'ship')} named in nearby waters`;
-  t.sub = `Weekly tracker of ${dayMonth.format(new Date(p0.date))}${p0.ships?.length ? `: ${p0.ships.map((x) => x.name).slice(0, 3).join(', ')}` : ''}.`;
+  t.big = near?.big.length ? trf('shipsInRegion', `${near.big.map((x) => x.name).join(', ')} in the ${near.big[0].region}`, near.big.map((x) => x.name).join(', '), near.big[0].region) : trf('shipsNamed', `${plural(p0.near, 'ship')} named in nearby waters`, p0.near);
+  t.sub = trf('weeklyTracker', `Weekly tracker of ${dayMonth.format(new Date(p0.date))}${p0.ships?.length ? `: ${p0.ships.map((x) => x.name).slice(0, 3).join(', ')}` : ''}.`, dayMonth.format(new Date(p0.date)), p0.ships?.length ? p0.ships.map((x) => x.name).slice(0, 3).join(', ') : '');
   const box = h('div', { class: 'chart' });
   const pts = [...posts].reverse().map((q) => [Date.parse(q.date), q.near]);
   const counted = posts.find((q) => q.deployed != null);
   t.detail = [
     stale(fleet),
-    cap('Ships that the weekly Fleet and Marine Tracker of USNI News (US Naval Institute) names in the Caribbean, the western Atlantic and Florida ports.'),
-    p0.ships?.length ? h('ul', { class: 'rows tight' }, p0.ships.map((x) => h('li', {}, h('span', { class: 'tagc' }, x.hull), h('div', {}, x.name), h('span', { class: 'when' }, x.region)))) : cap('The latest tracker names no ship in these waters.'),
-    h('h4', {}, 'Ships named nearby, by week'),
+    cap(tr('Ships that the weekly Fleet and Marine Tracker of USNI News (US Naval Institute) names in the Caribbean, the western Atlantic and Florida ports.')),
+    p0.ships?.length ? h('ul', { class: 'rows tight' }, p0.ships.map((x) => h('li', {}, h('span', { class: 'tagc' }, x.hull), h('div', {}, x.name), h('span', { class: 'when' }, trf('region', x.region, x.region))))) : cap(tr('The latest tracker names no ship in these waters.')),
+    h('h4', {}, tr('Ships named nearby, by week')),
     box,
-    h('p', { class: 'cap' }, link(p0.url, `Tracker of ${shortDate.format(new Date(p0.date))}`), `. ${counted ? `Navy-wide, ${counted.deployed} ships were deployed on ${dayMonth.format(new Date(counted.date))}. ` : ''}It lists mainly carrier and amphibious groups and no submarines. Ships reported on X are in the map section.`),
+    h('p', { class: 'cap' }, link(p0.url, trf('trackerOf', `Tracker of ${shortDate.format(new Date(p0.date))}`, shortDate.format(new Date(p0.date)))), trf('trackerLists', `. ${counted ? `Navy-wide, ${counted.deployed} ships were deployed on ${dayMonth.format(new Date(counted.date))}. ` : ''}It lists mainly carrier and amphibious groups and no submarines. Ships reported on X are in the map section.`, counted ? counted.deployed : null, counted ? dayMonth.format(new Date(counted.date)) : null)),
   ];
-  if (pts.length > 1) t.after = () => lineChart(box, pts, { fmt: (v) => String(Math.round(v)), zero: true, height: 120, span: 'months', label: 'Ships named in nearby waters, by week' });
+  if (pts.length > 1) t.after = () => lineChart(box, pts, { fmt: (v) => String(Math.round(v)), zero: true, height: 120, span: 'months', label: tr('Ships named in nearby waters, by week') });
   return t;
 }
 
 const openSigns = new Set();
-const SIGN_STATE = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No reading', counting: 'Counting' };
+const SIGN_STATE = { normal: tr('Normal'), changed: tr('Changed'), alarm: tr('Alarm'), unknown: tr('No reading'), counting: tr('Counting') };
 let signsSig = '';
 function renderSigns() {
   const sg = state.signals || {};
@@ -645,7 +654,7 @@ function renderSigns() {
           h('span', { class: `state is-${t.state}` }, SIGN_STATE[t.state]),
           h('b', { class: 'sbig' }, t.big),
           t.sub ? h('span', { class: 'ssub' }, t.sub) : null,
-          t.detail.length ? h('span', { class: 'smore' }, 'Show detail') : null,
+          t.detail.length ? h('span', { class: 'smore' }, tr('Show detail')) : null,
         ),
         h('div', { class: 'sdetail' }, t.detail.flat().filter(Boolean)),
       );
@@ -667,7 +676,7 @@ function evidenceList(list) {
     list.map((e) =>
       h('li', {},
         link(e.url, e.title),
-        h('span', { class: 'src' }, `${since(e.ts)} · ${e.official ? 'official source' : `${e.outlets.length} outlet${e.outlets.length === 1 ? '' : 's'}: ${e.outlets.slice(0, 4).join(', ')}`}`),
+        h('span', { class: 'src' }, `${since(e.ts)} · ${e.official ? tr('official source') : trf('outletsList', `${e.outlets.length} outlet${e.outlets.length === 1 ? '' : 's'}: ${e.outlets.slice(0, 4).join(', ')}`, e.outlets.length, e.outlets.slice(0, 4).join(', '))}`, e.en ? [' · ', enMark(true)] : null),
       ),
     ),
   );
@@ -676,17 +685,17 @@ function evidenceList(list) {
 function indicatorBody(i) {
   const kids = [];
   if (i.notes?.length) kids.push(h('div', { class: 'notes' }, i.notes.map((n) => h('p', {}, n))));
-  if (i.id === 'market' && i.market?.hist?.w) kids.push(sparkline(i.market.hist.w, { fmt: (v) => `${num(v, 1)}%`, label: 'Chance of yes over 7 days.' }));
+  if (i.id === 'market' && i.market?.hist?.w) kids.push(sparkline(i.market.hist.w, { fmt: (v) => `${num(v, 1)}%`, label: tr('Chance of yes over 7 days.') }));
   if (i.id === 'inside' && i.chart?.length > 1) {
     const box = h('div', { class: 'chart' });
-    kids.push(box, h('p', { class: 'cap' }, 'Network routes to Cuba visible worldwide over 7 days, as a share of the usual level. Source: IODA (Internet Outage Detection and Analysis).'));
-    queueMicrotask(() => lineChart(box, i.chart, { fmt: (v) => `${Math.round(v)}%`, zero: true, height: 130, label: 'Internet connectivity in Cuba over 7 days' }));
+    kids.push(box, h('p', { class: 'cap' }, tr('Network routes to Cuba visible worldwide over 7 days, as a share of the usual level. Source: IODA (Internet Outage Detection and Analysis).')));
+    queueMicrotask(() => lineChart(box, i.chart, { fmt: (v) => `${Math.round(v)}%`, zero: true, height: 130, label: tr('Internet connectivity in Cuba over 7 days') }));
   }
   if (i.posts?.length) {
-    kids.push(h('h4', {}, 'Latest from officials'), h('ul', { class: 'evidence' }, i.posts.slice(0, 5).map((p) => h('li', {}, link(p.url, p.text), h('span', { class: 'src' }, `${since(p.ts)} · ${p.who}${p.x ? ' on X' : ''}`)))));
+    kids.push(h('h4', {}, tr('Latest from officials')), h('ul', { class: 'evidence' }, i.posts.slice(0, 5).map((p) => h('li', {}, link(p.url, p.text), h('span', { class: 'src' }, `${since(p.ts)} · ${p.who}${p.x ? tr(' on X') : ''}`, p.en ? [' · ', enMark(true)] : null)))));
   }
-  if (i.evidence?.length) kids.push(h('h4', {}, 'Reports behind this reading'), evidenceList(i.evidence));
-  if (!kids.length) kids.push(h('p', { class: 'cap' }, 'Nothing to show.'));
+  if (i.evidence?.length) kids.push(h('h4', {}, tr('Reports behind this reading')), evidenceList(i.evidence));
+  if (!kids.length) kids.push(h('p', { class: 'cap' }, tr('Nothing to show.')));
   return kids;
 }
 
@@ -734,7 +743,7 @@ function renderTimeline(r) {
   const rows = PHONE.matches && !state.allEvents && every.length > PHONE_EVENTS + 3 ? every.slice(0, PHONE_EVENTS) : every;
   const more = $('#time-more');
   more.hidden = rows.length === every.length;
-  more.textContent = `Show all ${every.length} events`;
+  more.textContent = trf('showAllEvents', `Show all ${every.length} events`, every.length);
   const nodes = [];
   let day = '';
   for (const s of rows) {
@@ -749,8 +758,8 @@ function renderTimeline(r) {
         h('article', { class: 'ev is-move' },
           h('time', { datetime: new Date(m.ts).toISOString(), title: havanaTime(m.ts) }, hhmm.format(new Date(m.ts))),
           h('div', {},
-            link(m.url, `Odds ${m.delta > 0 ? 'rose' : 'fell'} from ${pct(m.from)} to ${pct(m.to)} within an hour: ${m.question}`, 'headline'),
-            h('p', { class: 'meta' }, h('span', { class: 'mark' }, 'Market move'), ' · Polymarket · a move in the betting, not a report of an event'),
+            link(m.url, trf('oddsMoved', `Odds ${m.delta > 0 ? 'rose' : 'fell'} from ${pct(m.from)} to ${pct(m.to)} within an hour: ${m.question}`, m.delta > 0, pct(m.from), pct(m.to), m.question), 'headline'),
+            h('p', { class: 'meta' }, h('span', { class: 'mark' }, tr('Market move')), tr(' · Polymarket · a move in the betting, not a report of an event'), ES ? [' · ', enMark(true)] : null),
           ),
         ),
       );
@@ -758,19 +767,21 @@ function renderTimeline(r) {
     }
     const weight = s.confirmed ? 'confirmed' : s.outlets.length >= 2 ? 'two' : 'single';
     const who = s.official
-      ? `Official source${s.outlets.length > 1 ? ` and ${s.outlets.length - 1} outlets` : ''}`
+      ? trf('officialAnd', `Official source${s.outlets.length > 1 ? ` and ${s.outlets.length - 1} outlets` : ''}`, s.outlets.length - 1)
       : s.outlets.length
-        ? `${s.outlets.slice(0, 4).join(', ')}${s.outlets.length > 4 ? ` and ${s.outlets.length - 4} more` : ''}`
-        : `Cuban state media only: ${[...new Set(s.items.map((i) => i.sourceName))].slice(0, 3).join(', ')}`;
+        ? trf('outletsAndMore', `${s.outlets.slice(0, 4).join(', ')}${s.outlets.length > 4 ? ` and ${s.outlets.length - 4} more` : ''}`, s.outlets.slice(0, 4).join(', '), s.outlets.length - 4)
+        : trf('stateMediaOnly', `Cuban state media only: ${[...new Set(s.items.map((i) => i.sourceName))].slice(0, 3).join(', ')}`, [...new Set(s.items.map((i) => i.sourceName))].slice(0, 3).join(', '));
     nodes.push(
       h('article', { class: `ev is-${weight}` },
         h('time', { datetime: new Date(s.first).toISOString(), title: havanaTime(s.first) }, hhmm.format(new Date(s.first))),
         h('div', {},
-          link(s.lead.url, s.lead.title, 'headline'),
+          link(s.lead.url, asWritten(s.lead), 'headline'),
           h('p', { class: 'meta' },
-            h('span', { class: 'mark' }, weight === 'confirmed' ? (s.official ? 'Official' : `Confirmed, ${s.outlets.length} outlets`) : weight === 'two' ? 'Two outlets' : 'One outlet'),
-            ` · ${s.topics.map((t) => TOPIC_NAME[t]).join(', ')} · ${who}`,
-            s.lead.orig ? h('span', { title: s.lead.orig }, ' · translated by AI') : null,
+            h('span', { class: 'mark' }, weight === 'confirmed' ? (s.official ? tr('Official') : trf('confirmedOutlets', `Confirmed, ${s.outlets.length} outlets`, s.outlets.length)) : weight === 'two' ? tr('Two outlets') : tr('One outlet')),
+            ` · ${s.topics.map((k) => TOPIC_NAME[k]).join(', ')} · ${who}`,
+            // In Spanish a translated headline is shown in its original, so it needs no note. One in English is marked.
+            s.lead.orig && !ES ? h('span', { title: s.lead.orig }, ' · translated by AI') : null,
+            inEnglish(s.lead) ? [' · ', enMark(true)] : null,
           ),
         ),
       ),
@@ -780,10 +791,10 @@ function renderTimeline(r) {
   const empty = $('#time-empty');
   empty.hidden = shown.length > 0;
   empty.textContent = !state.news
-    ? 'Waiting for headlines.'
+    ? tr('Waiting for headlines.')
     : state.view === 'all'
-      ? 'No report in the past two days bears on the question.'
-      : 'No event in the past two days was carried by two or more outlets. "All reports" shows single-outlet items.';
+      ? tr('No report in the past two days bears on the question.')
+      : tr('No event in the past two days was carried by two or more outlets. "All reports" shows single-outlet items.');
 }
 
 // ---------- drawing and loading ----------
@@ -794,8 +805,8 @@ function draw({ lists = true } = {}) {
     r = assess({ items: allItems(), signals: state.signals, travel: state.signals?.travel, aircraft: state.aircraft, history: state.history?.samples, surge: state.history?.surge, cubaFlights: state.history?.cubaFlights, now: Date.now() });
   } catch (e) {
     console.error(e);
-    $('#level').textContent = 'Unavailable';
-    $('#why-list').replaceChildren(h('li', {}, h('span', {}, 'The page hit an error reading its data. Reload to try again.')));
+    $('#level').textContent = tr('Unavailable');
+    $('#why-list').replaceChildren(h('li', {}, h('span', {}, tr('The page hit an error reading its data. Reload to try again.'))));
     return;
   }
   for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets(r), () => lists && renderSigns()]) {
@@ -832,7 +843,7 @@ async function loadRelay(path, key, timeout) {
   try {
     state[key] = await getJson(`${relay}/${path}`, { timeout, cache: 'default' });
   } catch {
-    if (key === 'x' && !state.x) $('#x-note').textContent = 'no posts right now: the relay did not answer.';
+    if (key === 'x' && !state.x) $('#x-note').textContent = tr('no posts right now: the relay did not answer.');
   }
   try {
     if (key === 'x') renderX();
@@ -849,9 +860,9 @@ function tickClock() {
 $('#site-list').replaceChildren(
   ...Object.entries(SITE_KINDS).map(([kind, label]) =>
     h('li', {},
-      h('h4', {}, h('span', { class: `sk sk-${kind}` }), label),
+      h('h4', {}, h('span', { class: `sk sk-${kind}` }), tr(label)),
       h('ul', {}, SITES.map((x, n) => [x, n]).filter(([x]) => x.kind === kind).map(([x, n]) =>
-        h('li', {}, h('button', { type: 'button', onclick: () => { $('#show-sites').checked = true; planes?.focusSite(n); } }, x.n), h('span', {}, ` ${x.note}${x.src === 'est' ? ' Position approximate.' : ''}`)),
+        h('li', {}, h('button', { type: 'button', onclick: () => { $('#show-sites').checked = true; planes?.focusSite(n); } }, trv(x.n)), h('span', {}, ` ${tr(x.note)}${x.src === 'est' ? tr(' Position approximate.') : ''}`)),
       )),
     ),
   ),

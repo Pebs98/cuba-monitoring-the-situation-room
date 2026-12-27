@@ -6,6 +6,7 @@ import { PHONE } from './phone.js';
 import { PLANE_RELAY } from './config.js';
 import { ROLES } from './aircraft.js';
 import { SITES, SITE_KINDS, SITE_SOURCE } from './sites.js';
+import { tr, trf, trv } from './i18n.js';
 
 const WATCH = { s: 18.5, n: 25.2, w: -86.5, e: -73 }; // box drawn on the map
 const TERRITORIAL_NM = 12;
@@ -48,7 +49,7 @@ const COAST = {
   'south coast of Cuba': { label: [20.9, -79.6], zone: [[21.7, -84.6], [21.9, -82.0], [21.6, -80.4], [21.2, -78.6], [20.4, -77.4], [19.75, -76.4], [19.75, -74.8], [19.35, -74.8], [19.3, -76.4], [19.9, -77.6], [20.7, -78.8], [21.1, -80.6], [21.4, -82.0], [21.2, -84.6]], words: /south(ern)? (coast|cays|shore)|costa sur|sur de cuba|south of cuba|gulf of batabano|golfo de batabanó|cayo largo|jardines de la reina|manzanillo|trinidad, cuba/i },
 };
 const BEARINGS = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
-const EMERGENCY = { 7500: 'hijack code', 7600: 'radio failure code', 7700: 'general emergency code' };
+const EMERGENCY = { 7500: tr('hijack code'), 7600: tr('radio failure code'), 7700: tr('general emergency code') };
 
 // ---------- sources ----------
 // Free ADS-B networks (adsb.fi, adsb.lol, OpenSky) do not let other web pages call them directly.
@@ -78,7 +79,7 @@ function fromReadsb(a, at, forceMil) {
 }
 
 const relay = {
-  name: 'the relay (adsb.fi data)',
+  name: tr('the relay (adsb.fi data)'),
   interval: 20,
   async fetch() {
     const j = await getJson(`${PLANE_RELAY.replace(/\/$/, '')}/cuba`);
@@ -101,7 +102,7 @@ function classify(a) {
   return 'civil';
 }
 
-const CLASS_LABEL = { emergency: 'Emergency code', mil: 'Military', cuban: 'Cuban-registered', civil: 'Civil' };
+const CLASS_LABEL = { emergency: tr('Emergency code'), mil: tr('Military'), cuban: tr('Cuban-registered'), civil: tr('Civil') };
 const ORDER = { emergency: 0, mil: 1, cuban: 2, civil: 3 };
 
 // ---------- map ----------
@@ -118,8 +119,8 @@ export function initPlanes({ onStats }) {
     maxBounds: [[11, -98], [34, -62]], maxBoundsViscosity: 0.8,
   });
   map.attributionControl.setPrefix(false);
-  map.attributionControl.addAttribution('Coastlines: Natural Earth');
-  L.control.zoom({ position: 'bottomleft' }).addTo(map);
+  map.attributionControl.addAttribution(tr('Coastlines: Natural Earth'));
+  L.control.zoom({ position: 'bottomleft', zoomInTitle: tr('Zoom in'), zoomOutTitle: tr('Zoom out') }).addTo(map);
   // The map fills the screen behind the page. On wide screens the list panel covers its right side,
   // so Cuba is framed in what is left. On a phone nothing covers it.
   const frame = () =>
@@ -169,7 +170,7 @@ export function initPlanes({ onStats }) {
     .catch(() => {
       coastRead = true;
       render();
-      $('#map-status').append(' Base map failed to load.');
+      $('#map-status').append(tr(' Base map failed to load.'));
     });
 
   // A latitude and longitude grid and range rings around Havana, for judging distance.
@@ -178,14 +179,14 @@ export function initPlanes({ onStats }) {
   for (let lon = -98; lon <= -62; lon += 2) L.polyline([[11, lon], [34, lon]], { className: 'graticule', interactive: false }).addTo(map);
   for (const nm of [100, 200, 300]) {
     L.circle(HAVANA, { radius: nm * 1852, className: 'ring-nm', interactive: false }).addTo(map);
-    L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${nm} nm</span>`, iconSize: [0, 0] }) }).addTo(map);
+    L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${trf('nm', `${nm} nm`, nm)}</span>`, iconSize: [0, 0] }) }).addTo(map);
   }
   L.rectangle([[WATCH.s, WATCH.w], [WATCH.n, WATCH.e]], { className: 'watchbox', interactive: false }).addTo(map);
 
   for (const p of PLACES.filter((p) => p.show)) {
     L.marker([p.lat, p.lon], {
       interactive: false, keyboard: false,
-      icon: L.divIcon({ className: 'place', html: `<i></i><span>${p.n}</span>`, iconSize: [0, 0] }),
+      icon: L.divIcon({ className: 'place', html: `<i></i><span>${escapeHtml(trv(p.n))}</span>`, iconSize: [0, 0] }),
     }).addTo(map);
   }
 
@@ -196,9 +197,9 @@ export function initPlanes({ onStats }) {
     if (x.area) L.circle([x.lat, x.lon], { radius: x.area * 1000, className: 'site-area', interactive: false }).addTo(siteLayer);
     return L.marker([x.lat, x.lon], {
       keyboard: false, zIndexOffset: 200,
-      icon: L.divIcon({ className: `site site-${x.kind}${x.label ? ' site-named' : ''}${x.left ? ' site-left' : ''}`, html: `<i></i><span>${escapeHtml(x.n)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }),
+      icon: L.divIcon({ className: `site site-${x.kind}${x.label ? ' site-named' : ''}${x.left ? ' site-left' : ''}`, html: `<i></i><span>${escapeHtml(trv(x.n))}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }),
     })
-      .bindTooltip(`<b>${escapeHtml(x.n)}</b> · ${escapeHtml(SITE_KINDS[x.kind])}<br>${escapeHtml(x.note)}<br><i>Position: ${escapeHtml(SITE_SOURCE[x.src])}.</i>`, { direction: 'top', offset: [0, -8] })
+      .bindTooltip(`<b>${escapeHtml(trv(x.n))}</b> · ${escapeHtml(tr(SITE_KINDS[x.kind]))}<br>${escapeHtml(tr(x.note))}<br><i>${escapeHtml(trf('positionFrom', `Position: ${SITE_SOURCE[x.src]}.`, tr(SITE_SOURCE[x.src])))}</i>`, { direction: 'top', offset: [0, -8] })
       .addTo(siteLayer);
   });
   // One description at a time, and a tap on the open map closes it: touch screens have no "mouse left".
@@ -253,8 +254,8 @@ export function initPlanes({ onStats }) {
       const d = distNm(a.lat, a.lon, p.lat, p.lon);
       if (!best || d < best.d) best = { p, d };
     }
-    if (best.d < 6) return `over ${best.p.n}`;
-    return `${Math.round(best.d)} nm ${compass(bearing(best.p.lat, best.p.lon, a.lat, a.lon))} of ${best.p.n}`;
+    if (best.d < 6) return trf('overPlace', `over ${best.p.n}`, trv(best.p.n));
+    return trf('nmFromPlace', `${Math.round(best.d)} nm ${compass(bearing(best.p.lat, best.p.lon, a.lat, a.lon))} of ${best.p.n}`, Math.round(best.d), compass(bearing(best.p.lat, best.p.lon, a.lat, a.lon)), trv(best.p.n));
   }
 
   // Gives the marker its icon, unless it already looks right: Leaflet rebuilds an icon each time it is set.
@@ -299,7 +300,7 @@ export function initPlanes({ onStats }) {
       setIcon(c);
       if (!acLayer.hasLayer(c.marker)) c.marker.addTo(acLayer); // a new one, which now has its icon
       // Leaflet treats tooltip strings as HTML, so outside text is escaped first.
-      const tip = escapeHtml(`${a.call || a.hex.toUpperCase()} · ${a.type || 'type unknown'} · ${a.ground ? 'on ground' : a.alt != null ? `${num(a.alt)} ft` : 'altitude unknown'}`);
+      const tip = escapeHtml(`${a.call || a.hex.toUpperCase()} · ${a.type || tr('type unknown')} · ${a.ground ? tr('on ground') : a.alt != null ? trf('feet', `${num(a.alt)} ft`, num(a.alt)) : tr('altitude unknown')}`);
       if (c.tip == null) c.marker.bindTooltip(tip, { direction: 'top', offset: [0, -10] });
       else if (c.tip !== tip) c.marker.setTooltipContent(tip);
       c.tip = tip;
@@ -366,21 +367,21 @@ export function initPlanes({ onStats }) {
   // A table row is built again only when something it shows has changed.
   function rowFor(c) {
     const a = c.a;
-    const note = EMERGENCY[a.squawk] ? `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}` : ROLES[a.type] || a.desc || '';
+    const note = EMERGENCY[a.squawk] ? trf('squawkNote', `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}`, a.squawk, EMERGENCY[a.squawk]) : (ROLES[a.type] && trf('role', ROLES[a.type], ROLES[a.type])) || a.desc || '';
     const cells = {
       sel: selected === a.hex, cls: c.cls, call: a.call, reg: a.reg || a.hex.toUpperCase(), type: a.type, note,
-      alt: a.ground ? 'ground' : a.alt != null ? num(a.alt) : '?', gs: a.gs != null ? num(a.gs) : '?',
+      alt: a.ground ? tr('ground') : a.alt != null ? num(a.alt) : '?', gs: a.gs != null ? num(a.gs) : '?',
       age: a.old ? Math.max(1, Math.round((Date.now() - a.at) / 60000)) : 0, over: c.over, where: where(a),
     };
     const sig = JSON.stringify(cells);
     if (c.rowSig === sig) return c.row;
     c.rowSig = sig;
     c.row = h('tr', { class: `row-${c.cls}${cells.sel ? ' is-sel' : ''}`, tabindex: 0, onclick: () => pick(a.hex), onkeydown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), pick(a.hex)) },
-      h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, 'no callsign'), h('small', {}, cells.reg)),
+      h('td', {}, h('span', { class: `dot dot-${c.cls}`, title: CLASS_LABEL[c.cls] }), a.call || h('span', { class: 'dim' }, tr('no callsign')), h('small', {}, cells.reg)),
       h('td', {}, a.type || h('span', { class: 'dim' }, '?'), note ? h('small', {}, note) : null),
       h('td', { class: 'n' }, cells.alt),
       h('td', { class: 'n' }, cells.gs),
-      h('td', {}, cells.age ? h('span', { class: 'chip' }, `${cells.age} min ago`) : null, c.over ? h('span', { class: 'chip chip-over' }, 'over Cuba') : null, ' ', cells.where),
+      h('td', {}, cells.age ? h('span', { class: 'chip' }, trf('ago', `${cells.age} min ago`, `${cells.age} min`)) : null, c.over ? h('span', { class: 'chip chip-over' }, tr('over Cuba')) : null, ' ', cells.where),
     );
     return c.row;
   }
@@ -397,16 +398,16 @@ export function initPlanes({ onStats }) {
     const status = $('#map-status');
     status.className = `status-line ${isLive ? '' : hasSnap ? 'is-warn' : 'is-bad'}`;
     status.textContent = isLive
-      ? `Live positions, refreshed every ${LIVE.interval} seconds.`
+      ? trf('livePositions', `Live positions, refreshed every ${LIVE.interval} seconds.`, LIVE.interval)
       : hasSnap
         ? LIVE
           ? live.error === 'starting' || !live.error
-            ? `Aircraft snapshot ${snapMin} min old. Live positions start within a minute or two and continue while this page stays open.`
-            : `Aircraft snapshot ${snapMin} min old. The live relay is not answering (${live.error}).`
-          : `Aircraft snapshot ${snapMin} min old.`
+            ? trf('snapshotLiveSoon', `Aircraft snapshot ${snapMin} min old. Live positions start within a minute or two and continue while this page stays open.`, snapMin)
+            : trf('snapshotNoRelay', `Aircraft snapshot ${snapMin} min old. The live relay is not answering (${live.error}).`, snapMin, live.error)
+          : trf('snapshotOld', `Aircraft snapshot ${snapMin} min old.`, snapMin)
         : snap.fetched
-          ? 'No aircraft snapshot yet. It appears after the first collector run.'
-          : 'Loading aircraft data…';
+          ? tr('No aircraft snapshot yet. It appears after the first collector run.')
+          : tr('Loading aircraft data…');
 
     // table
     const showCivil = $('#show-civil')?.checked;
@@ -420,9 +421,9 @@ export function initPlanes({ onStats }) {
     for (const r of [...body.children]) if (!keep.has(r)) r.remove();
     rows.forEach((r, i) => r !== body.children[i] && body.insertBefore(r, body.children[i] || null));
     $('#ac-empty').hidden = listed.length > 0;
-    $('#ac-empty').textContent = !(isLive || hasSnap) ? 'Waiting for aircraft data.' : hiddenCivil ? `No military, Cuban-registered or emergency aircraft visible. ${hiddenCivil} civil aircraft are hidden from this list.` : 'No aircraft are reporting a position in the watch area right now.';
+    $('#ac-empty').textContent = !(isLive || hasSnap) ? tr('Waiting for aircraft data.') : hiddenCivil ? trf('civilHidden', `No military, Cuban-registered or emergency aircraft visible. ${hiddenCivil} civil aircraft are hidden from this list.`, hiddenCivil) : tr('No aircraft are reporting a position in the watch area right now.');
     const more = $('#ac-more');
-    if (more) more.textContent = hiddenCivil && listed.length ? `Plus ${hiddenCivil} civil aircraft, shown faint on the map.` : '';
+    if (more) more.textContent = hiddenCivil && listed.length ? trf('plusCivil', `Plus ${hiddenCivil} civil aircraft, shown faint on the map.`, hiddenCivil) : '';
 
     // detail card
     const card = $('#ac-card');
@@ -431,20 +432,20 @@ export function initPlanes({ onStats }) {
     if (c) {
       const a = c.a;
       card.replaceChildren(
-        h('button', { class: 'x', type: 'button', 'aria-label': 'Close aircraft details', onclick: () => select(a.hex) }, '×'),
-        h('strong', {}, a.call || 'No callsign'),
+        h('button', { class: 'x', type: 'button', 'aria-label': tr('Close aircraft details'), onclick: () => select(a.hex) }, '×'),
+        h('strong', {}, a.call || tr('No callsign')),
         h('span', { class: `chip chip-${c.cls}` }, CLASS_LABEL[c.cls]),
         h('dl', {},
-          h('dt', {}, 'Type'), h('dd', {}, [a.type, ROLES[a.type] || a.desc].filter(Boolean).join(' · ') || 'unknown'),
-          h('dt', {}, 'Registration'), h('dd', {}, a.reg || 'unknown'),
-          h('dt', {}, 'Altitude'), h('dd', {}, a.ground ? 'on the ground' : a.alt != null ? `${num(a.alt)} ft` : 'unknown'),
-          h('dt', {}, 'Ground speed'), h('dd', {}, a.gs != null ? `${num(a.gs)} kt` : 'unknown'),
-          h('dt', {}, 'Heading'), h('dd', {}, a.track != null ? `${Math.round(a.track)}° ${compass(a.track)}` : 'unknown'),
-          h('dt', {}, 'Squawk'), h('dd', {}, a.squawk || 'none'),
-          h('dt', {}, 'Position'), h('dd', {}, `${where(a)}${c.over ? ', over Cuba or within 12 nm of its coast' : ''}`),
-          h('dt', {}, 'Hex code'), h('dd', {}, a.hex.toUpperCase()),
+          h('dt', {}, tr('Type')), h('dd', {}, [a.type, (ROLES[a.type] && trf('role', ROLES[a.type], ROLES[a.type])) || a.desc].filter(Boolean).join(' · ') || tr('unknown')),
+          h('dt', {}, tr('Registration')), h('dd', {}, a.reg || tr('unknown')),
+          h('dt', {}, tr('Altitude')), h('dd', {}, a.ground ? tr('on the ground') : a.alt != null ? trf('feet', `${num(a.alt)} ft`, num(a.alt)) : tr('unknown')),
+          h('dt', {}, tr('Ground speed')), h('dd', {}, a.gs != null ? `${num(a.gs)} kt` : tr('unknown')),
+          h('dt', {}, tr('Heading')), h('dd', {}, a.track != null ? `${Math.round(a.track)}° ${compass(a.track)}` : tr('unknown')),
+          h('dt', {}, tr('Squawk')), h('dd', {}, a.squawk || tr('none')),
+          h('dt', {}, tr('Position')), h('dd', {}, `${where(a)}${c.over ? tr(', over Cuba or within 12 nm of its coast') : ''}`),
+          h('dt', {}, tr('Hex code')), h('dd', {}, a.hex.toUpperCase()),
         ),
-        h('p', {}, 'Full track: ', link(`https://globe.adsb.lol/?icao=${a.hex}`, 'adsb.lol'), ' · ', link(`https://globe.adsbexchange.com/?icao=${a.hex}`, 'ADS-B Exchange')),
+        h('p', {}, tr('Full track: '), link(`https://globe.adsb.lol/?icao=${a.hex}`, 'adsb.lol'), ' · ', link(`https://globe.adsbexchange.com/?icao=${a.hex}`, 'ADS-B Exchange')),
       );
     }
 
@@ -491,7 +492,7 @@ export function initPlanes({ onStats }) {
           return;
         }
         live.fails++;
-        live.error = e.name === 'TimeoutError' ? `${LIVE.name} timed out` : /429/.test(e.message) ? `${LIVE.name} daily allowance for your network is used up` : `${LIVE.name}: ${e.message === 'Failed to fetch' ? 'blocked or offline' : e.message}`;
+        live.error = e.name === 'TimeoutError' ? trf('relayTimedOut', `${LIVE.name} timed out`, LIVE.name) : /429/.test(e.message) ? trf('relayAllowance', `${LIVE.name} daily allowance for your network is used up`, LIVE.name) : `${LIVE.name}: ${e.message === 'Failed to fetch' ? tr('blocked or offline') : e.message}`;
         live.next = now + Math.min(600, LIVE.interval * 2 ** live.fails) * 1000; // back off, up to 10 minutes
       }
     }
@@ -589,17 +590,18 @@ export function initPlanes({ onStats }) {
         }
         if (pos) {
           const where = area ? `somewhere along the ${area.replace(' of Cuba', '')}` : `within about ${loose} nm`;
-          L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(s.name)}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
-            .bindTooltip(escapeHtml(`${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`), { direction: 'top', offset: [0, -8] })
+          const tip = trf('shipTip', `${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`, trf('shipName', s.name, s.name), s.reports?.length || 1, s.quote, area, loose);
+          L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(trf('shipName', s.name, s.name))}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
+            .bindTooltip(escapeHtml(tip), { direction: 'top', offset: [0, -8] })
             .addTo(shipLayer);
         }
-        if (!pos) unplaced.push(s.name);
+        if (!pos) unplaced.push(trf('shipName', s.name, s.name));
         out.push({ ...s, placed: !!pos, loose, area });
       }
       // A named ship that no report puts anywhere in particular still belongs on the map. It is
       // listed in a corner instead of being drawn at a spot nobody reported.
       unplacedBox.hidden = !unplaced.length;
-      unplacedBox.replaceChildren(h('b', {}, 'Off Cuba, place not given: '), unplaced.slice(0, 3).join(', '), unplaced.length > 3 ? ` and ${unplaced.length - 3} more` : '');
+      unplacedBox.replaceChildren(h('b', {}, tr('Off Cuba, place not given: ')), unplaced.slice(0, 3).join(', '), unplaced.length > 3 ? trf('andMore', ` and ${unplaced.length - 3} more`, unplaced.length - 3) : '');
       return out;
     },
   };

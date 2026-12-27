@@ -64,6 +64,20 @@ body.map-live .leaflet-control-container { opacity: 1; }
 .tag { color: var(--soft); font-size: 14px; flex: 1 1 260px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13.5px; color: var(--soft); }
 .meta b { font: 500 13.5px var(--mono); color: var(--text); }
+/* The language switch, and what only the Spanish page has: the flag beside the name, and the mark on
+   text that a source wrote in English. In Spanish the page is hidden until its text has been put in
+   (the script in the page's head adds i18n-wait, and i18n.js takes it away). */
+html.i18n-wait body { visibility: hidden; }
+.lang { display: flex; gap: 14px; font-size: 13.5px; color: var(--soft); }
+.lang a[aria-current] { color: var(--text); font-weight: 600; text-decoration: none; }
+.flagged { white-space: nowrap; }
+.flag { display: inline-block; width: 26px; height: 13px; margin-left: 4px; vertical-align: -1px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .3); }
+.enmark { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid var(--edge); border-radius: 4px; font: 500 10.5px/1.5 var(--mono); letter-spacing: .04em; text-transform: uppercase; text-decoration: none; color: var(--faint); white-space: nowrap; vertical-align: 1px; }
+footer .enmark, .src .enmark, .meta .enmark { margin-left: 0; }
+/* Spanish runs longer: more room for the topic beside each reason, and the two words this sheet writes itself. */
+html[lang="es"] { --cat: 116px; }
+html[lang="es"] .sites summary h3::after { content: 'mostrar'; }
+html[lang="es"] .sites[open] summary h3::after { content: 'ocultar'; }
 .stale { margin-top: 12px; padding: 10px 18px; border-color: color-mix(in srgb, var(--changed) 60%, transparent); font-size: 14px; }
 
 main { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; }
@@ -88,7 +102,7 @@ section, aside { min-width: 0; scroll-margin-top: 14px; }
 .statusbar[data-level="imminent"] .meter li.on, .statusbar[data-level="underway"] .meter li.on { border-top-color: var(--alarm); }
 .meter li[aria-current] span { color: var(--text); font-weight: 600; }
 .reasons { display: flex; flex-direction: column; margin-top: 6px; }
-.reasons li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); }
+.reasons li { display: grid; grid-template-columns: var(--cat, 84px) minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); }
 .reasons li:first-child { border-top: 0; }
 .reasons .cat { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--changed); }
 .reasons .is-alarm .cat { color: var(--alarm); }
@@ -513,10 +527,19 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   .meta { gap: 0 22px; font-size: 14px; }
   .mast .meta a { display: inline-flex; align-items: center; min-height: 44px; }
   .mast .meta span { position: absolute; top: 14px; right: 16px; font-size: 13px; }
+  /* the language switch sits at the right of the tag line, under the clock */
+  .mast { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .mast .name { grid-column: 1 / -1; justify-self: start; }
+  body:not(.doc) .mast .name { max-width: calc(100% - 112px); }
+  html[lang="es"] .mast .name { text-wrap: balance; }
+  .mast .tag { grid-column: 1; }
+  .mast .lang { grid-column: 2; grid-row: 2; font-size: 14px; margin-block: -11px; } /* tall enough to tap, without making the row taller */
+  .mast .meta { grid-column: 1 / -1; }
+  .lang a { display: inline-flex; align-items: center; min-height: 44px; }
 
   /* nothing smaller than 12px */
   .statusbar .label, .meter li span, .reasons .cat, .xh, .state, .ibody h4, .totals span, .force .arms span, .sitelist h4, .accounts h3,
-  .chart .tick, .tip, th, table.actable td small, .chip, .pill, .leaflet-control-attribution, .place span, .ac span, .site span, .ship span { font-size: 12px; }
+  .chart .tick, .tip, th, table.actable td small, .chip, .pill, .enmark, .leaflet-control-attribution, .place span, .ac span, .site span, .ship span { font-size: 12px; }
   .ringlabel span { font-size: 11px; }
   .statusbar .label, .xh, .state, .sitelist h4 { letter-spacing: .06em; }
   .totals span { letter-spacing: 0; }
@@ -595,6 +618,9 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   .actable td.n { white-space: nowrap; }
   .actable .dot { width: 7px; height: 7px; margin-right: 4px; }
   .actable .chip { display: block; font-family: var(--body); padding: 0; border: 0; white-space: normal; }
+  /* "sin indicativo" needs a wider first column than "no callsign" */
+  html[lang="es"] .actable th:nth-child(1) { width: 28%; }
+  html[lang="es"] .actable th:nth-child(2) { width: 23%; }
 
   /* method page tables: let the first column wrap so the others are not squeezed */
   table.plain td:first-child { white-space: normal; padding-right: 10px; }
