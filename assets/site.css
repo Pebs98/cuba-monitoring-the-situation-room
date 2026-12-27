@@ -72,10 +72,11 @@ main { display: flex; flex-direction: column; gap: 18px; padding-top: 18px; }
 main { pointer-events: none; }
 main > * { pointer-events: auto; }
 section, aside { min-width: 0; scroll-margin-top: 14px; }
-.statusbar { padding: 18px 22px; display: grid; grid-template-columns: minmax(240px, 5fr) minmax(0, 12fr); gap: 16px 36px; align-items: start; }
+/* The level is the page itself, not one more card: no edge, no fill. Where the map lies behind it, a
+   soft shade with no outline keeps the words readable over coastlines. */
+.statusbar { padding: 10px 22px 6px; display: grid; grid-template-columns: minmax(240px, 5fr) minmax(0, 12fr); gap: 16px 36px; align-items: start; background: radial-gradient(ellipse at 50% 45%, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .78) 60%, rgba(0, 0, 0, 0) 100%); }
 @media (max-width: 860px) { .statusbar { grid-template-columns: minmax(0, 1fr); } }
-.statusbar .label { font: 500 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); }
-.lvl .name { margin: 4px 0 12px; }
+.lvl .name { margin: 0 0 12px; }
 #level { font-weight: 700; font-size: clamp(30px, 3.4vw, 44px); line-height: 1.05; letter-spacing: -.03em; }
 .statusbar[data-level="elevated"] #level { color: var(--changed); }
 .statusbar[data-level="imminent"] #level, .statusbar[data-level="underway"] #level { color: var(--alarm); }
@@ -90,7 +91,7 @@ section, aside { min-width: 0; scroll-margin-top: 14px; }
 .reasons { display: flex; flex-direction: column; margin-top: 6px; }
 .reasons li { display: grid; grid-template-columns: 132px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule); }
 .reasons li:first-child { border-top: 0; }
-.reasons .cat { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--changed); }
+.reasons .cat { font: 500 13px var(--body); color: var(--changed); }
 .reasons .is-alarm .cat { color: var(--alarm); }
 .reasons a, .reasons li > span:not(.cat):not(.when) { font-size: 16px; font-weight: 500; line-height: 1.35; text-decoration: none; overflow-wrap: anywhere; }
 .reasons a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -192,7 +193,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .fl-stat.is-miss b { color: var(--changed); }
 .fl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 30px; align-items: start; }
 .fl figure { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.fl figcaption { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.fl figcaption { font: 600 13.5px var(--body); color: var(--soft); }
 .fl-grid.is-one { grid-template-columns: minmax(0, 1fr); }
 .fl svg { display: block; width: 100%; height: auto; max-width: 640px; }
 .strip .rt { stroke: #8a8a8a; stroke-width: 2; }
@@ -211,7 +212,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .board .slot.is-missing { stroke: var(--changed); stroke-dasharray: none; }
 .board .stay { fill: #338ced; }
 .board .stay.open { fill: #6fb0f5; }
-.board .flag { fill: var(--changed); font: 600 11px var(--mono); text-transform: uppercase; }
+.board .flag { fill: var(--changed); font: 600 12px var(--mono); }
 .board .now { stroke: var(--text); stroke-width: 1.5; }
 .key { display: inline-block; width: 22px; height: 10px; border-radius: 3px; }
 .key.slot { border: 1.2px dashed #6b6b6b; }
@@ -244,7 +245,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .sign[open] { grid-column: 1 / -1; }
 .sign summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 13px 15px; cursor: pointer; list-style: none; }
 .sign summary::-webkit-details-marker { display: none; }
-.sign .slabel { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.sign .slabel { font: 600 13px var(--body); color: var(--soft); }
 .sign .state { grid-column: 2; grid-row: 1; justify-self: end; }
 .sign .sbig { grid-column: 1 / -1; font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
 .sign .ssub { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; color: var(--soft); }
@@ -253,8 +254,8 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .sign.is-changed { border-color: color-mix(in srgb, var(--changed) 55%, transparent); }
 .sign.is-alarm { border-color: var(--alarm); }
 .sdetail { display: flex; flex-direction: column; gap: 6px; padding: 2px 15px 15px; max-width: 760px; }
-.sdetail h4 { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 2px; }
-.sdetail h4 .state { margin-left: 8px; }
+.sdetail h4 { font: 600 14px var(--body); color: var(--text); margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.sdetail h4 .state { margin-left: 8px; font-weight: 500; }
 .sdetail .notes { display: flex; flex-direction: column; gap: 6px; color: var(--soft); font-size: 14px; }
 .sdetail .reading { color: var(--soft); font-size: 14px; line-height: 1.45; }
 .rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.35; }
@@ -304,7 +305,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .mk-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 32px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); }
 @media (max-width: 900px) { .mk-extra { grid-template-columns: minmax(0, 1fr); } }
 .mk-extra:has(#mk-ladders:empty):has(#mk-trades:empty) { display: none; }
-.xh { font: 500 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+.xh { font: 600 15px var(--body); color: var(--text); margin-bottom: 8px; }
 .ladder + .ladder { margin-top: 14px; }
 .ladder h4 { font-size: 14.5px; font-weight: 600; margin-bottom: 4px; }
 .ladder h4 a { text-decoration: none; }
@@ -348,7 +349,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .ev.is-single .headline { font-weight: 400; font-size: 15px; color: var(--soft); }
 .ev.is-single .mark { color: var(--faint); font-weight: 400; }
 
-.state { font: 500 11.5px/1.6 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.state { font: 500 12.5px/1.6 var(--body); color: var(--faint); white-space: nowrap; }
 .state::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #555; margin-right: 8px; }
 .state.is-changed { color: var(--changed); }
 .state.is-changed::before { background: var(--changed); }
@@ -412,7 +413,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .fname .kind { color: var(--faint); font-size: 12.5px; }
 .force .can { color: var(--soft); font-size: 13.5px; line-height: 1.45; }
 .force .arms { font-size: 13.5px; line-height: 1.45; }
-.force .arms span { font: 500 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-right: 4px; }
+.force .arms span { color: var(--faint); }
 .force .fmore .fold { margin-top: 2px; }
 .force .fmore .fold[open] summary { margin-bottom: 6px; }
 .force .fmore .fold .seen + .seen { margin-top: 5px; }
@@ -512,7 +513,7 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 #all-aircraft > .check { margin: 8px 0 4px; }
 #more-markets[open] > summary { margin-bottom: 4px; }
 .sitelist > li { padding: 8px 0 2px; }
-.sitelist h4 { display: flex; align-items: center; gap: 9px; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 4px; }
+.sitelist h4 { display: flex; align-items: center; gap: 9px; font: 600 13px var(--body); color: var(--soft); margin-bottom: 4px; }
 .sitelist ul li { padding: 4px 0; font-size: 13px; line-height: 1.45; color: var(--soft); }
 .sitelist button { font: 600 13.5px var(--body); color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 3px; }
 .sitelist button:hover { text-decoration-color: var(--text); }
@@ -566,21 +567,23 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   .veil, .wide { display: none; }
   main { gap: 14px; padding-top: 14px; }
   section, aside { scroll-margin-top: max(10px, env(safe-area-inset-top)); }
-  .panel, .statusbar { padding: 16px; }
+  .panel { padding: 16px; }
   .shead p { flex-basis: 100%; }
 
-  /* masthead: clock beside the name, links in one row */
-  body:not(.doc) .mast { padding: 12px 16px 2px; gap: 2px 18px; }
+  /* masthead: the name with the clock beside it, and the one line that says what the page is.
+     The jump links are left out: the page is one column, and the method link is in the footer. */
+  body:not(.doc) .mast { padding: 12px 16px; gap: 2px 18px; }
   .tag { flex-basis: 100%; }
   .meta { gap: 0 22px; font-size: 14px; }
-  .mast .meta a { display: inline-flex; align-items: center; min-height: 44px; }
+  body:not(.doc) .mast .meta a { display: none; }
+  body.doc .mast .meta a { display: inline-flex; align-items: center; min-height: 44px; }
   .mast .meta span { position: absolute; top: 14px; right: 16px; font-size: 13px; }
+  .statusbar { background: none; padding: 6px 4px 0; }
 
   /* nothing smaller than 12px */
-  .statusbar .label, .meter li span, .reasons .cat, .xh, .state, .sdetail h4, .slabel, .fl figcaption, .force .arms span, .sitelist h4, .accounts h3,
+  .meter li span, .accounts h3,
   .chart .tick, .tip, th, table.actable td small, .chip, .pill, .leaflet-control-attribution, .place span, .ac span, .site span, .ship span { font-size: 12px; }
   .ringlabel span { font-size: 11px; }
-  .statusbar .label, .xh, .state, .sitelist h4 { letter-spacing: .06em; }
 
   /* level block: topic and age on one line, the headline under them at full width */
   .reasons li { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 10px 0; }

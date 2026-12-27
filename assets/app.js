@@ -342,7 +342,7 @@ function renderShips() {
       brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : null, info && (info.troops || info.missiles) ? ' · ' : null, s.named > 1 ? `${s.named} reports, latest ${since(s.ts)}` : `reported ${since(s.ts)}`],
       more: [
         info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'The report does not say what kind of ship this is.'),
-        info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
+        info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons: '), info.arms) : null,
         info?.count ? h('p', { class: 'nums' }, info.count) : null,
         s.placed ? (s.area ? null : h('p', { class: 'src' }, `Drawn within about ${s.loose} nautical miles of where the most precise report puts it.`)) : h('p', { class: 'src' }, 'No report names a place, so it is listed in the corner of the map and not drawn at a spot.'),
         also ? h('p', { class: 'src' }, `Also named in the weekly Navy tracker of ${trackerDay}, in the ${also.region}.`) : null,
@@ -363,7 +363,7 @@ function renderShips() {
       brief: [info ? numbers(info.troops, info.missiles, 'launch cells') : null, info && (info.troops || info.missiles) ? ' · ' : null, `Weekly Navy tracker, ${trackerDay} · ${t.region}`],
       more: [
         info ? h('p', { class: 'can' }, info.can) : null,
-        info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
+        info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons: '), info.arms) : null,
         info?.count ? h('p', { class: 'nums' }, info.count) : null,
         h('p', { class: 'src' }, 'Named in the weekly Fleet and Marine Tracker of USNI News (US Naval Institute), which gives a region and no position, so it is not drawn on the map. ', link(tracker.url, `Tracker of ${trackerDay}`)),
       ],
@@ -483,7 +483,7 @@ function renderForces() {
         brief: info ? numbers(info.troops * g.n, info.missiles * g.n, 'missiles') : null,
         more: [
           info ? h('p', { class: 'can' }, info.can) : h('p', { class: 'can dim' }, 'No description for this type yet.'),
-          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons '), info.arms) : null,
+          info ? h('p', { class: 'arms' }, h('span', {}, 'Weapons: '), info.arms) : null,
           info && (info.troops || info.missiles) ? h('p', { class: 'nums' }, `Up to ${info.troops ? `${info.troops} troops` : `${info.missiles} missiles`} each.`) : null,
           g.home ? h('p', { class: 'src' }, `${g.base.name} in ${g.base.town} is where this type is based.`) : null,
         ],
