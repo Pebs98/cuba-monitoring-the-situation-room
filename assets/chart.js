@@ -5,7 +5,9 @@ import { h } from './util.js';
 const day = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short' });
 const stamp = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const hour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', hour: '2-digit', minute: '2-digit', hour12: false });
-const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: '2-digit' });
+// Months are labelled by name alone: "Jul 26" reads as a day. A span of a year or more adds the full year.
+const month = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short' });
+const monthYear = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', month: 'short', year: 'numeric' });
 
 function niceTicks(min, max, count = 3) {
   const span = max - min || 1;
@@ -17,8 +19,8 @@ function niceTicks(min, max, count = 3) {
   return ticks;
 }
 
-// marks: [{ t, n }] draws a numbered marker at each time, for events listed beside the chart.
-export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '', height = 150, marks = [], span = 'days' } = {}) {
+// marks: [{ t, n, title }] draws a numbered marker at each time. A click or tap on one calls onMark with it.
+export function lineChart(box, points, { fmt = (v) => String(v), zero = false, label = '', height = 150, marks = [], onMark = null, span = 'days' } = {}) {
   const draw = () => {
     const W = Math.max(240, box.clientWidth);
     const H = height;
@@ -53,7 +55,7 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     const seenDays = new Set();
     let lastX = -99;
     for (const [t] of points) {
-      const d = span === 'hours' ? hour.format(new Date(t)).slice(0, 2) : span === 'months' ? month.format(new Date(t)) : day.format(new Date(t));
+      const d = span === 'hours' ? hour.format(new Date(t)).slice(0, 2) : span === 'months' ? (x1 - x0 > 330 * 864e5 ? monthYear : month).format(new Date(t)) : day.format(new Date(t));
       if (seenDays.has(d)) continue;
       seenDays.add(d);
       const x = X(t);
@@ -64,14 +66,25 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
     }
     // Events close together in time keep their true line, and their numbers sit side by side.
     let lastDot = -99;
+    const later = []; // drawn after the line, so the numbers stay on top and take the tap
     for (const mk of marks) {
       if (mk.t < x0 || mk.t > x1) continue;
       const mx = X(mk.t);
       const dx = Math.max(mx, lastDot + 16);
       lastDot = dx;
       svg.append(S('path', { class: 'mark', d: `M${mx.toFixed(1)} ${H - m.b}V${m.t + 20}L${dx.toFixed(1)} ${m.t + 13}` }));
-      svg.append(S('circle', { class: 'markdot', cx: dx, cy: m.t + 6, r: 7 }));
-      svg.append(S('text', { class: 'marknum', x: dx, y: m.t + 9.5, 'text-anchor': 'middle' }, String(mk.n)));
+      // The number is a button: it names the event, and the larger clear circle gives a finger room.
+      const hit = S('g', { class: 'markhit', role: 'button', tabindex: 0, 'aria-label': `Event ${mk.n}: ${mk.title || ''}` },
+        S('title', {}, mk.title || ''),
+        S('circle', { cx: dx, cy: m.t + 6, r: 13, fill: 'transparent' }),
+        S('circle', { class: 'markdot', cx: dx, cy: m.t + 6, r: 7 }),
+        S('text', { class: 'marknum', x: dx, y: m.t + 9.5, 'text-anchor': 'middle' }, String(mk.n)),
+      );
+      if (onMark) {
+        hit.addEventListener('click', () => onMark(mk));
+        hit.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onMark(mk)));
+      }
+      later.push(hit);
     }
     svg.append(S('path', { class: 'area', d: `${path}L${X(x1).toFixed(1)} ${Y(lo)}L${X(x0).toFixed(1)} ${Y(lo)}Z` }));
     svg.append(S('path', { class: 'line', d: path }));
@@ -80,7 +93,7 @@ export function lineChart(box, points, { fmt = (v) => String(v), zero = false, l
 
     const cross = S('line', { class: 'cross', y1: m.t, y2: H - m.b, visibility: 'hidden' });
     const dot = S('circle', { class: 'end', r: 4.5, visibility: 'hidden' });
-    svg.append(cross, dot);
+    svg.append(cross, dot, ...later);
     const tip = h('div', { class: 'tip', hidden: true });
     let hide = 0;
     const move = (e) => {

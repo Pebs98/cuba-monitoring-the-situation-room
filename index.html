@@ -57,66 +57,81 @@
   <section id="markets" class="panel glass" aria-labelledby="h-mkt">
     <div class="shead">
       <h2 id="h-mkt">Prediction markets</h2>
-      <p>Chance of yes, from people betting real money on Polymarket.</p>
+      <p>Odds from real-money bets on Polymarket.</p>
       <div id="range-tabs" class="tabs" role="tablist" aria-label="Time range"></div>
     </div>
-    <div class="mk">
-      <div id="mk-big" class="mk-big"></div>
-      <div id="mk-small" class="mk-small"></div>
-    </div>
+    <div id="mk-big" class="mk-big"></div>
     <p id="mk-empty" class="empty" hidden>No open market on this found.</p>
-    <div class="mk-extra">
-      <div id="mk-ladders" class="ladders"></div>
-      <div id="mk-trades" class="trades"></div>
-    </div>
   </section>
 
   <section id="aircraft" class="stage" aria-labelledby="h-air">
     <div class="stage-head glass">
       <h2 id="h-air">Aircraft and ships</h2>
       <p id="map-status" class="status-line">Loading aircraft data…</p>
-      <p class="fine">Drag to move. Pinch<span class="wide">, or hold Ctrl and scroll,</span> to zoom.</p>
-      <ul class="legend" aria-label="Map legend">
-        <li><span class="dot dot-mil"></span>Military aircraft</li>
-        <li><span class="dot dot-cuban"></span>Cuban-registered</li>
-        <li><span class="dot dot-civil"></span>Civil</li>
-        <li><span class="dot dot-watch"></span>US airline, to or from Cuba</li>
-        <li><span class="dot dot-ship"></span>Ship, as reported</li>
-      </ul>
-      <ul class="legend legend-sites" aria-label="Fixed sites on the map">
-        <li><span class="sk sk-us"></span>US base</li>
-        <li><span class="sk sk-air"></span>Cuban military airfield</li>
-        <li><span class="sk sk-naval"></span>Naval base or port</li>
-        <li><span class="sk sk-ears"></span>Listening or radar site</li>
-        <li><span class="sk sk-power"></span>Fuel and power</li>
-        <li><label class="check"><input id="show-sites" type="checkbox" checked> show sites</label></li>
+      <!-- Each entry shows only while something of its kind is on the map. -->
+      <ul class="legend" id="map-legend" aria-label="Map legend">
+        <li data-kind="emergency" hidden><span class="dot dot-emergency"></span>Emergency code</li>
+        <li data-kind="mil" hidden><span class="dot dot-mil"></span>Military aircraft</li>
+        <li data-kind="cuban" hidden><span class="dot dot-cuban"></span>Cuban-registered</li>
+        <li data-kind="civil" hidden><span class="dot dot-civil"></span>Civil</li>
+        <li data-kind="watch" hidden><span class="dot dot-watch"></span>US airline, to or from Cuba</li>
+        <li data-kind="ship" hidden><span class="dot dot-ship"></span>Ship, as reported</li>
       </ul>
     </div>
     <div id="map-slot"></div>
     <div class="stage-side glass">
-      <h3>US forces seen or reported nearby</h3>
+      <h3>US forces seen or reported</h3>
       <ul id="ship-list" class="arsenal"></ul>
       <ul id="mil-list" class="arsenal"></ul>
-      <p class="fine">Tap a ship or aircraft for what it can do, its weapons and the source.</p>
-      <details class="fold"><summary>About this list</summary><p id="ship-note" class="fine">Descriptions and figures are published facts about each class or type, not what a given ship or aircraft carries today. A ship has a photo only when the report names it and the photo is of that ship; otherwise an outline of its class is shown. Aircraft photos show the type, not the particular aircraft. Ships are not tracked: each position comes from the words of a post or report. Military aircraft flying with transponders off do not appear.</p></details>
-      <details id="sites" class="sites">
+      <details class="fold"><summary>About this list</summary><p id="ship-note" class="fine">Descriptions and figures are published facts about each class or type, not what a given ship or aircraft carries today. A ship has a photo only when the report names it and the photo is of that ship; otherwise an outline of its class is shown. Aircraft photos show the type, not the particular aircraft. Ships are not tracked: each position comes from the words of a post or report, and ships from the weekly Navy tracker are listed without one. Military aircraft flying with transponders off do not appear. In a ship's name, USS stands for United States Ship, a commissioned Navy warship, and USNS for United States Naval Ship, a Navy ship with a mostly civilian crew.</p></details>
+      <details id="sites" class="opener">
         <summary><h3>Strategic sites on the map</h3></summary>
-        <p class="fine">Bases, airfields, ports, listening stations and energy sites that public reporting names when it discusses Cuba's military and its weak points. A marked site is not a prediction that it would be struck. No reliable public source gives the positions of Cuba's air defence radars or missile batteries, so none are drawn. Click a site to find it on the map.</p>
+        <p class="fine">Places public reporting names when it discusses Cuba's military. Marked does not mean targeted. Tap one to find it on the map.</p>
+        <ul class="legend legend-sites" aria-label="Fixed sites on the map">
+          <li><span class="sk sk-us"></span>US base</li>
+          <li><span class="sk sk-air"></span>Cuban military airfield</li>
+          <li><span class="sk sk-naval"></span>Naval base or port</li>
+          <li><span class="sk sk-ears"></span>Listening or radar site</li>
+          <li><span class="sk sk-power"></span>Fuel and power</li>
+          <li><label class="check"><input id="show-sites" type="checkbox" checked> show sites</label></li>
+        </ul>
         <ul id="site-list" class="sitelist"></ul>
       </details>
-      <h3>All aircraft <label class="check"><input id="show-civil" type="checkbox"> include civil</label></h3>
-      <div class="tablewrap">
-        <table class="actable">
-          <thead><tr><th>Callsign</th><th>Type</th><th class="n">Alt, ft</th><th class="n">kt</th><th>Position</th></tr></thead>
-          <tbody id="ac-rows"></tbody>
-        </table>
-        <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
-      </div>
-      <p id="ac-more" class="fine"></p>
-      <p class="fine">Aircraft positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves. Aircraft with transponders off do not appear. Rings mark 100, 200 and 300 nautical miles (nm) from Havana. Speeds are in knots (kt).</p>
+      <details id="all-aircraft" class="opener">
+        <summary><h3>All aircraft <span id="ac-count" class="count"></span></h3></summary>
+        <label class="check"><input id="show-civil" type="checkbox"> include civil</label>
+        <div class="tablewrap">
+          <table class="actable">
+            <thead><tr><th>Callsign</th><th>Type</th><th class="n">Feet</th><th class="n">Knots</th><th>Position</th></tr></thead>
+            <tbody id="ac-rows"></tbody>
+          </table>
+          <p id="ac-empty" class="empty">Waiting for aircraft data.</p>
+        </div>
+        <p class="fine">Aircraft positions come from ADS-B (Automatic Dependent Surveillance-Broadcast), the signal aircraft transmit about themselves. Aircraft with transponders off do not appear. Distances are in nautical miles (nm), heights in feet (ft) and speeds in knots. The rings on the map mark 100, 200 and 300 nautical miles from Havana.</p>
+      </details>
     </div>
     <div id="ac-card" class="card glass" hidden></div>
   </section>
+
+  <div class="two">
+    <section id="timeline" class="panel glass" aria-labelledby="h-time">
+      <div class="shead">
+        <h2 id="h-time">Timeline</h2>
+        <div id="view-tabs" class="tabs" role="tablist" aria-label="Which reports to show"></div>
+      </div>
+      <div id="time-list" class="timeline"></div>
+      <button id="time-more" class="more" type="button" hidden></button>
+      <p id="time-empty" class="empty" hidden></p>
+    </section>
+
+    <aside id="signs" class="panel glass" aria-labelledby="h-signs">
+      <div class="shead">
+        <h2 id="h-signs">Warning signs</h2>
+        <p>What changed before earlier US operations. <a href="method.html#rules">How each is judged</a></p>
+      </div>
+      <div id="sign-tiles" class="tiles"></div>
+    </aside>
+  </div>
 
   <section id="flights" class="panel glass" aria-labelledby="h-flights">
     <div class="shead">
@@ -126,37 +141,20 @@
     <div id="fl-body" class="fl"></div>
   </section>
 
-  <div class="two">
-    <section id="timeline" class="panel glass" aria-labelledby="h-time">
-      <div class="shead">
-        <h2 id="h-time">Timeline</h2>
-        <p>Events that bear on the question, one line per event, newest first. Times are Havana time.</p>
-      </div>
-      <div id="view-tabs" class="tabs" role="tablist" aria-label="Which reports to show"></div>
-      <div id="time-list" class="timeline"></div>
-      <button id="time-more" class="more" type="button" hidden></button>
-      <p id="time-empty" class="empty" hidden></p>
-    </section>
-
-    <aside id="indicators" class="panel glass" aria-labelledby="h-ind">
-      <div class="shead"><h2 id="h-ind">Indicators</h2><p>Six things that would change before or during an attack. <a href="method.html#rules">How each is judged</a></p></div>
-      <div id="ind-list" class="inds"></div>
-    </aside>
-  </div>
+  <details id="more-markets" class="panel glass opener">
+    <summary><h2>More markets</h2></summary>
+    <div id="mk-small" class="mk-small"></div>
+    <div class="mk-extra">
+      <div id="mk-ladders" class="ladders"></div>
+      <div id="mk-trades" class="trades"></div>
+    </div>
+  </details>
 
   <section id="x-more" aria-label="More posts from X">
     <h3 class="sub glass" id="h-viral" hidden>Going viral on X in the past 10 hours</h3>
     <div id="x-viral" class="tweets"></div>
     <h3 class="sub glass" id="h-off" hidden>Officials and reporters on X</h3>
     <div id="x-officials" class="tweets"></div>
-  </section>
-
-  <section id="signs" class="panel glass" aria-labelledby="h-signs">
-    <div class="shead">
-      <h2 id="h-signs">Warning signs</h2>
-      <p>Things that changed before earlier US operations. Tap one for the detail.</p>
-    </div>
-    <div id="sign-tiles" class="tiles"></div>
   </section>
 </main>
 
