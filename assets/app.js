@@ -202,6 +202,11 @@ function renderX() {
       ? shown.map(({ p, o }) => h('div', { class: 'outlet' }, tweet(p, { outlet: o, big: true })))
       : [h('p', { class: 'sub glass' }, x.off ? 'Posts are off.' : 'No post on this from the large news outlets in the past 24 hours.')]),
   );
+  // The analyst the owner follows most closely, in a row of their own.
+  const analysts = x.analysts || [];
+  $('#h-analyst').hidden = !analysts.length;
+  $('#h-analyst').textContent = analysts.length ? `Top analyst: ${analysts[0].name || `@${analysts[0].handle}`}` : 'Top analyst';
+  $('#x-analyst').replaceChildren(...analysts.slice(0, 3).map((p) => tweet(p)));
   $('#h-viral').hidden = !viral.length;
   $('#x-viral').replaceChildren(...viral.slice(0, 6).map((p) => tweet(p)));
   $('#h-off').hidden = !officials.length;
