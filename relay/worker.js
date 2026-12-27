@@ -87,8 +87,9 @@ async function askAnalysts(env, lastModel) {
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
-const X_VERSION = 7;
-// (The analysts' store uses the same version number.)
+const X_VERSION = 6;
+// The analysts' store has its own number, so changing their search does not force a main refresh.
+const A_VERSION = 1;
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
 const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
@@ -370,13 +371,13 @@ export class Hub {
     const dailyMax = setting(env.ANALYST_DAILY_MAX, 14);
     const cached = (await this.storage.get('xa')) || { at: 0, analysts: [] };
     const now = Date.now();
-    if ((now - cached.at < ttl && cached.v === X_VERSION) || !mayRefresh || !env.XAI_API_KEY || dailyMax <= 0) return cached;
+    if ((now - cached.at < ttl && cached.v === A_VERSION) || !mayRefresh || !env.XAI_API_KEY || dailyMax <= 0) return cached;
     const day = new Date(now).toISOString().slice(0, 10);
     const count = cached.day === day ? cached.count || 0 : 0;
     const total = (await this.storage.get('xTotal')) || 0;
     if (count >= dailyMax || total >= setting(env.X_TOTAL_MAX, 45)) return cached;
     this.pendingA ||= (async () => {
-      const taken = { ...cached, v: X_VERSION, at: now, day, count: count + 1, error: '' };
+      const taken = { ...cached, v: A_VERSION, at: now, day, count: count + 1, error: '' };
       await this.storage.put('xa', taken);
       try {
         const got = await askAnalysts(env, null);
