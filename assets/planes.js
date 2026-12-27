@@ -218,6 +218,7 @@ export function initPlanes({ onStats }) {
 
   const craft = new Map(); // hex -> { a, cls, marker, look, tip, trail, line, over, coast, row, rowSig }
   let selected = null;
+  let watched = new Set(); // callsigns of US airline flights going to or from Cuba
   let timer = null;
   const live = { list: null, at: 0, error: '', fails: 0, next: 0 };
   const snap = { list: null, at: 0, fetched: 0, due: Infinity, meta: new Map() }; // due: when the collector last ran, as far as known
@@ -262,8 +263,9 @@ export function initPlanes({ onStats }) {
       a.track == null
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/></svg>'
         : `<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(a.track)}deg)"><path d="${PLANE_PATH}"/></svg>`;
-    const label = c.cls !== 'civil' || selected === a.hex ? `<span>${escapeHtml(a.call || a.reg || a.hex.toUpperCase())}</span>` : '';
-    const className = `ac ac-${c.cls}${selected === a.hex ? ' ac-sel' : ''}${a.old ? ' ac-old' : ''}`;
+    const eye = watched.has(a.call);
+    const label = c.cls !== 'civil' || eye || selected === a.hex ? `<span>${escapeHtml(a.call || a.reg || a.hex.toUpperCase())}</span>` : '';
+    const className = `ac ac-${c.cls}${eye ? ' ac-watch' : ''}${selected === a.hex ? ' ac-sel' : ''}${a.old ? ' ac-old' : ''}`;
     const html = glyph + label;
     if (c.look === className + html) return;
     c.look = className + html;
@@ -521,6 +523,11 @@ export function initPlanes({ onStats }) {
     // Told when the collector last ran, so that tick() knows whether a newer snapshot exists.
     expectSnapshot(at) {
       snap.due = Date.parse(at);
+    },
+    // US airline flights to or from Cuba keep their callsign on the map and are not dimmed.
+    setWatched(calls) {
+      watched = new Set(calls);
+      for (const c of craft.values()) if (c.marker) setIcon(c);
     },
     // Show or hide the fixed sites.
     showSites(on) {

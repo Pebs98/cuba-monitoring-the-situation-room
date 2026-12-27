@@ -172,18 +172,29 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .tabs { display: flex; margin: 4px 0; }
 #range-tabs button { padding: 4px 12px; font-size: 12.5px; }
 
-/* Warning signs: four readings side by side */
-.signs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 36px; }
-@media (max-width: 900px) { .signs { grid-template-columns: minmax(0, 1fr); } }
-.signs article { min-width: 0; }
-.signs h3 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
-.signs h4 { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 4px; }
-.sg-body { display: flex; flex-direction: column; gap: 6px; }
+/* Warning signs: one small tile each. A tile opens to the full width for its detail. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: start; }
+.sign { border: 1px solid var(--edge); border-radius: 14px; background: rgba(255, 255, 255, .03); min-width: 0; }
+.sign[open] { grid-column: 1 / -1; }
+.sign summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 13px 15px; cursor: pointer; list-style: none; }
+.sign summary::-webkit-details-marker { display: none; }
+.sign .slabel { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.sign .state { grid-column: 2; grid-row: 1; justify-self: end; }
+.sign .sbig { grid-column: 1 / -1; font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
+.sign .ssub { grid-column: 1 / -1; font-size: 13px; line-height: 1.4; color: var(--soft); }
+.sign .smore { grid-column: 1 / -1; font-size: 12px; color: var(--faint); text-decoration: underline; text-underline-offset: 3px; margin-top: 2px; }
+.sign[open] .smore { display: none; }
+.sign.is-changed { border-color: color-mix(in srgb, var(--changed) 55%, transparent); }
+.sign.is-alarm { border-color: var(--alarm); }
+.sdetail { display: flex; flex-direction: column; gap: 6px; padding: 2px 15px 15px; max-width: 760px; }
+.sdetail h4 { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); margin: 12px 0 2px; }
 .rows li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; line-height: 1.35; }
 .rows li:first-child { border-top: 0; }
 .rows.tight li { padding: 4px 0; }
-.rows.two li { grid-template-columns: auto minmax(0, 1fr); }
-.rows.two .when { text-align: left; margin-top: 2px; }
+.rows.stack li { grid-template-columns: auto minmax(0, 1fr); }
+.rows .sw { align-self: center; }
+.rows .cap { display: inline; }
+.rows.stack .when { text-align: left; margin-top: 2px; }
 .rows a { text-decoration: none; overflow-wrap: anywhere; }
 .rows a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rows .when, .advice .when { font: 12px var(--mono); color: var(--faint); text-align: right; }
@@ -310,6 +321,7 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: #cfcfcf; margin-right: 8px; }
 .legend .dot { margin-right: 0; }
 .dot-mil { background: var(--alarm); }
+.dot-watch { background: #9887ef; }
 .dot-cuban { background: var(--changed); }
 .dot-emergency { background: #fff; box-shadow: 0 0 0 2px var(--alarm); }
 .dot-ship { background: var(--ship); border-radius: 2px; transform: rotate(45deg); }
@@ -407,8 +419,10 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .ac-emergency svg { stroke: var(--alarm); stroke-width: 2.4; }
 .ac-old { opacity: .45; }
 .ac-sel svg { stroke: #fff; stroke-width: 2.6; }
-.dim-civil .ac-civil:not(.ac-sel) { opacity: .34; }
-.dim-civil .ac-civil:not(.ac-sel) svg { width: 13px; height: 13px; margin: 4.5px; }
+.dim-civil .ac-civil:not(.ac-sel):not(.ac-watch) { opacity: .34; }
+.dim-civil .ac-civil:not(.ac-sel):not(.ac-watch) svg { width: 13px; height: 13px; margin: 4.5px; }
+.ac-watch { color: #9887ef; }
+.ac-watch span { color: #cfc6ff; }
 .trail { stroke: #fff; stroke-opacity: .7; fill: none; }
 .trail-mil { stroke: var(--alarm); stroke-opacity: .6; }
 /* Fixed sites. Shapes tell the kinds apart; the colour stays quiet so aircraft and ships stand out. */

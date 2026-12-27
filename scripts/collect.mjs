@@ -444,9 +444,24 @@ const SIGNALS = {
     const kept = readJson(stateFile, { details: {}, kicz: null });
     const out = { advisories: [], counts: {}, tfrs: [], kicz: { total: 0, cuba: [], nearby: [] }, parts: {} };
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-    // The FAA writes in capitals. This puts its text in sentence case and keeps airport and centre codes in capitals.
-    const CODES = /\b(mia|fll|opf|tmb|hst|eyw|pbi|mco|tpa|sju|zma|zjx|zsu|zny|zdc|zhu|faa|dcc|fca|dod|vip|usa|us)\b/gi;
-    const sentence = (t) => t.toLowerCase().replace(/\bsats\b/g, 'satellite airports').replace(/(^|[.!?]\s+)([a-z])/g, (m, a, b) => a + b.toUpperCase()).replace(CODES, (c) => c.toUpperCase());
+    // The FAA writes in capitals and in codes. This puts its text in sentence case and swaps the codes
+    // for the names of the airports and air traffic centres they stand for.
+    const NAMES = {
+      mia: 'Miami', fll: 'Fort Lauderdale', opf: 'Opa-locka', tmb: 'Miami Executive', hst: 'Homestead', eyw: 'Key West', pbi: 'Palm Beach', sua: 'Stuart',
+      mco: 'Orlando', tpa: 'Tampa', rsw: 'Fort Myers', apf: 'Naples', srq: 'Sarasota', sju: 'San Juan', hav: 'Havana', nas: 'Nassau',
+      zma: 'the Miami air traffic centre', zjx: 'the Jacksonville air traffic centre', zsu: 'the San Juan air traffic centre', zny: 'the New York air traffic centre',
+      zdc: 'the Washington air traffic centre', zhu: 'the Houston air traffic centre', ztl: 'the Atlanta air traffic centre', dcc: 'the FAA command centre',
+      bct: 'Boca Raton', iad: 'Washington Dulles', gso: 'Greensboro', atl: 'Atlanta', jfk: 'New York', dca: 'Washington',
+      ga: 'private aircraft', sats: 'nearby smaller airports', ne: 'the north-east', fl: 'Florida', intl: 'international', dep: 'departures', arr: 'arrivals',
+    };
+    const PLAIN = new Set('route routes water props light metro miami tampa aircraft filed other going south north entry times valid flows these those their there which while under after until about above below being issued areas would could users pilot plans delay delays hours local point cross track every stuart avoid'.split(' '));
+    const sentence = (t) => t.toLowerCase()
+      .replace(/\bga a\/c\b/g, 'private aircraft').replace(/\ba\/c\b/g, 'aircraft').replace(/\bspecial ops\b/g, 'special operations')
+      // Five-letter words that are not ordinary English are the names of navigation points, which stay in capitals.
+      .replace(/\b[a-z]{5}\b/g, (w) => (PLAIN.has(w) ? w : w.toUpperCase()))
+      .replace(/\b[a-z]{2,4}\b/g, (w) => NAMES[w] || w)
+      .replace(/\b([a-z])(\d{2,3})\b/g, (m, l, d) => `route ${l.toUpperCase()}${d}`)
+      .replace(/(^|[.!?]\s+)([a-z])/g, (m, x, y) => x + y.toUpperCase());
 
     try {
       const rows = [];
@@ -478,14 +493,14 @@ const SIGNALS = {
         const remarks = field('REMARKS');
         const message = text.match(/MESSAGE:\s*([\s\S]*?)\s*(?:EFFECTIVE TIME:|$)/)?.[1] || '';
         const said = `${reason} ${remarks} ${message}`;
-        const cause = /SPECIAL OPERATIONS?|MILITARY|\bDOD\b|NATIONAL (DEFENSE|SECURITY)|LAW ENFORCEMENT/i.test(said) ? 'special'
+        const cause = /SPECIAL OP(ERATION)?S?\b|MILITARY|\bDOD\b|NATIONAL (DEFENSE|SECURITY)|LAW ENFORCEMENT/i.test(text) ? 'special'
           : /\bSPACE (LAUNCH|OPERATIONS?|VEHICLE)|\bLAUNCH|RE-?ENTRY|ROCKET|SPLASHDOWN/i.test(said) ? 'space'
           : /\bVIP\b|POTUS|PRESIDENTIAL/i.test(said) ? 'vip'
           : /WEATHER|THUNDERSTORM|WINDS?\b|CEILING|\bFOG\b|SNOW|\bICE\b/i.test(said) ? 'weather'
           : /VOLUME|DEMAND/i.test(said) ? 'volume'
           : /STAFFING|EQUIPMENT|RUNWAY|CONSTRUCTION|OUTAGE/i.test(said) ? 'routine' : 'other';
         // "EFFECTIVE TIME: 260200-270200" is day, hour and minute in UTC, in the month of the advisory.
-        const eff = text.match(/EFFECTIVE TIME:\s*(\d{2})(\d{2})(\d{2})\s*-\s*(\d{2})(\d{2})(\d{2})/);
+        const eff = text.match(/EFFECTIVE TIME:\s*(\d{2})(\d{2})(\d{2})\s*-\s*(\d{2})(\d{2})(\d{2})/) || text.match(/VALID:[A-Z ]*?(\d{2})(\d{2})(\d{2})\s*TO\s*(\d{2})(\d{2})(\d{2})/);
         let ends = null;
         if (eff) {
           const sentAt = new Date(r.sent);
@@ -496,7 +511,7 @@ const SIGNALS = {
         kept.details[r.key] = {
           n: r.n, sent: r.sent, url: r.url, cause, ends,
           name: sentence((field('NAME') || r.title).replace(/^FCA\d+:/, '').replace(/_/g, ' ').trim().slice(0, 80)),
-          why: clip(sentence(remarks || message || reason).replace(/see dynamic list for updates\.?\s*/i, '').replace(/^event time:[\s\d/-]+/i, '').replace(/^constrained facilities:\s*[a-z/ ]+?\s(?=[a-z]{3} advises)/i, '').replace(/^./, (c) => c.toUpperCase()), 220),
+          why: (clip(sentence(remarks || message || reason).replace(/see dynamic list for updates\.?\s*/i, '').replace(/^event time:[\s\d/-]+/i, '').replace(/^constrained facilities:\s*[a-z/ ]+?\s(?=[a-z]{3} advises)/i, '').replace(/^./, (c) => c.toUpperCase()), 220)).replace(/([^.!?…])$/, '$1…'),
           extension: text.match(/PROBABILITY OF EXTENSION:\s*([A-Z]+)/)?.[1]?.toLowerCase() || null,
         };
         await pause(600);
@@ -761,7 +776,7 @@ function collectHistory(planes) {
     const civil = planes.ac.filter((a) => !(a.dbFlags & 1));
     history.push({ t: now, mil: mil.length, civil: civil.length, civilOver: civil.filter(over).length });
   }
-  return { generatedAt: new Date(now).toISOString(), samples: history, surge: collectSurge(planes) };
+  return { generatedAt: new Date(now).toISOString(), samples: history, surge: collectSurge(planes), cubaFlights: collectCubaFlights(planes) };
 }
 
 // Tankers and transports gather before an operation, and they fly with transponders on. Each run notes
@@ -797,6 +812,75 @@ function collectSurge(planes) {
   }
   const days = Object.keys(kept.days).sort().map((d) => ({ d, runs: kept.days[d].runs, ...Object.fromEntries(SURGE_CLASSES.map((c) => [c, kept.days[d][c].length])) }));
   return { since: kept.since, today, now: fresh ? current : null, days };
+}
+
+// ---------- US airline flights into and out of Cuba ----------
+// An attack is unlikely while American airliners and crews are on the ground in Cuba, so a day when
+// they stop coming is worth noticing. No free source gives airline routes, so a flight is recognised
+// by what it does: a US airline callsign that comes down below 24,000 ft within 75 nautical miles of
+// a Cuban airport is landing there or has just left. Flights crossing Cuba on the way elsewhere stay
+// far higher. Each aircraft is followed from run to run and judged once it has not been seen for 25 minutes.
+const US_AIRLINES = { AAL: 'American Airlines', ENY: 'American Airlines', DAL: 'Delta', UAL: 'United', SWA: 'Southwest', JBU: 'JetBlue', GXA: 'Global Crossing', WAL: 'World Atlantic', SWQ: 'iAero' };
+const CUBA_AIRPORTS = [['Havana', 22.989, -82.409], ['Varadero', 23.034, -81.435], ['Santa Clara', 22.492, -79.943], ['Cienfuegos', 22.15, -80.414], ['Camagüey', 21.42, -77.848], ['Holguín', 20.785, -76.315], ['Santiago de Cuba', 19.975, -75.836], ['Cayo Coco', 22.461, -78.328]];
+const nearestCubaAirport = (lat, lon) => CUBA_AIRPORTS.map(([name, la, lo]) => ({ name, nm: distNm(lat, lon, la, lo) })).sort((x, y) => x.nm - y.nm)[0];
+
+function collectCubaFlights(planes) {
+  const file = path.join(STATE, 'cuba-flights.json');
+  const kept = readJson(file, { since: null, tracks: {}, flights: [], runs: {} });
+  const fresh = planes.generatedAt && Date.parse(planes.generatedAt) > now - 5 * 60000;
+  const havanaDay = (t) => new Date(t - 5 * 3600e3).toISOString().slice(0, 10);
+  // A track counts once its lowest point is low enough and close enough to a Cuban airport.
+  const judge = (t) => {
+    if (t.lowAlt == null || t.lowAlt >= 24000) return null;
+    const ap = nearestCubaAirport(t.lowLat, t.lowLon);
+    if (ap.nm > 75) return null;
+    // Arrivals are first seen high and far and last seen low and near. Departures are the reverse.
+    const dir = t.lowAt - t.first > t.last - t.lowAt ? 'to' : t.n === 1 ? (t.rate < 0 ? 'to' : 'from') : 'from';
+    return { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], type: t.type, dir, airport: ap.name, at: new Date(dir === 'to' ? t.last : t.first).toISOString(), low: t.lowAlt };
+  };
+  if (fresh) {
+    kept.since ||= new Date(now).toISOString();
+    kept.runs[havanaDay(now)] = (kept.runs[havanaDay(now)] || 0) + 1;
+    for (const a of planes.ac) {
+      const call = a.flight;
+      if (!US_AIRLINES[call.slice(0, 3)] || !/^[A-Z]{3}\d/.test(call)) continue;
+      const alt = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro);
+      if (!Number.isFinite(alt)) continue;
+      let t = kept.tracks[call];
+      if (!t) t = kept.tracks[call] = { call, type: a.t, first: now, n: 0, lowAlt: null };
+      t.last = now;
+      t.n++;
+      t.lat = a.lat;
+      t.lon = a.lon;
+      t.alt = alt;
+      t.track = a.track;
+      t.rate = t.prevAlt != null ? alt - t.prevAlt : 0;
+      t.prevAlt = alt;
+      if (t.lowAlt == null || alt < t.lowAlt) Object.assign(t, { lowAlt: alt, lowLat: a.lat, lowLon: a.lon, lowAt: now });
+    }
+    for (const [call, t] of Object.entries(kept.tracks)) {
+      if (now - t.last < 25 * 60000) continue;
+      const f = judge(t);
+      if (f) kept.flights.push(f);
+      delete kept.tracks[call];
+    }
+    kept.flights = kept.flights.filter((f) => now - Date.parse(f.at) < 45 * 864e5);
+    for (const d of Object.keys(kept.runs)) if (now - Date.parse(d) > 46 * 864e5) delete kept.runs[d];
+    fs.writeFileSync(file, JSON.stringify(kept));
+  }
+  // In the air now and already low near a Cuban airport, or coming down towards one.
+  const active = Object.values(kept.tracks).map((t) => {
+    const f = judge(t);
+    if (f) return { call: t.call, airline: f.airline, dir: f.dir, airport: f.airport, alt: t.alt };
+    const ap = nearestCubaAirport(t.lat, t.lon);
+    return t.alt < 28000 && t.rate < 0 && ap.nm < 140 ? { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], dir: 'to', airport: ap.name, alt: t.alt, guess: true } : null;
+  }).filter(Boolean);
+  const days = Object.keys(kept.runs).sort().map((d) => {
+    const of = kept.flights.filter((f) => havanaDay(Date.parse(f.at)) === d);
+    const american = (f) => f.airline === 'American Airlines';
+    return { d, runs: kept.runs[d], american: of.filter((f) => f.dir === 'to' && american(f)).length, other: of.filter((f) => f.dir === 'to' && !american(f)).length, out: of.filter((f) => f.dir === 'from').length };
+  });
+  return { since: kept.since, today: havanaDay(now), active, days, flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 40) };
 }
 
 // Only the last seven days are compared with (see baseline in watch.js), so only those are published.

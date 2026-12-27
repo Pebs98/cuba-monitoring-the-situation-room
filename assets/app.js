@@ -5,7 +5,7 @@ import { PHONE } from './phone.js';
 import { lineChart, sparkline, barChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
-import { assess, chartedMarkets, LEVELS, TOPIC_NAME } from './watch.js';
+import { assess, chartedMarkets, cubaFlightsReading, faaReading, fleetNear, LEVELS, tankerSurge, TOPIC_NAME } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
 import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
@@ -474,113 +474,191 @@ function renderMarkets(r) {
   );
 }
 
-// ---------- warning signs: airspace notices, tanker counts, travel advice, Navy ships ----------
+// ---------- warning signs: one small tile each, opening to its detail ----------
 
 const CAUSE = { special: 'Special operations', space: 'Space launch', vip: 'VIP travel', other: 'Reason not routine', volume: 'traffic volume', weather: 'weather', routine: 'staffing or equipment' };
 const TFR_KIND = { vip: 'VIP travel', security: 'Security', special: 'Special', hazards: 'Hazard', 'uas public gathering': 'Drone ban at an event' };
 const SURGE_SERIES = [{ key: 'tanker', name: 'Tankers', color: '#338ced' }, { key: 'airlift', name: 'Transports', color: '#00a888' }, { key: 'watch', name: 'Surveillance', color: '#9887ef' }];
+const FLIGHT_SERIES = [{ key: 'american', name: 'American Airlines', color: '#338ced' }, { key: 'other', name: 'Other US airlines', color: '#00a888' }];
 const RANKS = ['No warning', 'Take care', 'Avoid non-essential travel', 'Avoid all travel'];
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+const cap = (text) => h('p', { class: 'cap' }, text);
 const stale = (sig) => (sig && !sig.ok && sig.at ? h('p', { class: 'cap warn' }, `Could not be read just now. Showing the reading of ${clock.format(new Date(sig.at))}.`) : null);
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+// Each returns { id, label, state, big, sub, detail: [nodes], after() } for one tile.
+function signAirspace(f, now) {
+  const t = { id: 'air', label: 'Airspace notices', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  if (!f?.parts) return t;
+  const r = faaReading(f, now);
+  const special = (f.advisories || []).filter((x) => x.cause === 'special');
+  t.state = r.prohibition ? 'alarm' : r.special.length || r.cuba.length ? 'changed' : 'normal';
+  t.big = r.cuba.length ? 'A US security notice names Cuba' : special.length ? `${plural(special.length, 'flight reroute')} for "special operations"` : 'Nothing unusual in force';
+  const ends = special.map((x) => x.ends).filter(Boolean).sort().pop();
+  const lastEnd = (f.advisories || []).map((x) => x.ends).filter(Boolean).sort().pop();
+  t.sub = special.length
+    ? `Around Miami, from the FAA (Federal Aviation Administration).${ends ? ` In force until ${hhmm.format(new Date(ends))} Havana time.` : ''}`
+    : 'Flight routes and restrictions between Florida and Cuba, from the FAA (Federal Aviation Administration).';
+  const quiet = ['volume', 'weather', 'routine'].filter((c) => f.counts?.[c]).map((c) => `${f.counts[c]} for ${CAUSE[c]}`);
+  t.detail = [
+    stale(f),
+    h('h4', {}, 'Changed flight routes'),
+    f.parts.advisories !== true ? cap('Route advisories could not be read.') : f.advisories.length
+      ? [
+          lastEnd ? cap(`${f.advisories.length === 1 ? 'In force' : 'All in force'} until ${clock.format(new Date(lastEnd))} Havana time${f.advisories.some((x) => x.extension) ? `, with a ${f.advisories.find((x) => x.extension).extension} chance of being extended` : ''}.`) : null,
+          h('ul', { class: 'rows tight' }, f.advisories.map((x) => {
+            // The reason is in the heading, so the sentence that repeats it is dropped from each row.
+            const extra = x.cause === 'special' ? x.why.replace(/(this (route |playbook )?is |route )?(issued|implemented) due to special operations\.?/gi, '').replace(/due to special operations/gi, '').replace(/\s+([.,])/g, '$1').trim() : x.why;
+            return h('li', {},
+              x.cause === 'special' ? h('span', { class: 'sw', style: 'background:var(--changed)' }) : h('span', { class: 'tagc' }, CAUSE[x.cause]),
+              h('div', {}, link(x.url, x.name), extra ? h('span', { class: 'cap' }, ` ${extra}`) : null),
+              h('span', { class: 'when' }, x.ends && x.ends !== lastEnd ? `until ${hhmm.format(new Date(x.ends))}` : ''),
+            );
+          })),
+        ]
+      : cap('No route advisory in force gives a reason other than volume, weather or staffing.'),
+    quiet.length ? cap(`Also in force and routine: ${quiet.join(', ')}.`) : null,
+    cap('Orange marks a route changed for "special operations". The FAA does not say what those are, and rocket launches and presidential travel restrict the same airspace. Names in capitals are navigation points.'),
+    h('h4', {}, 'US security notices to airlines'),
+    f.parts.kicz !== true ? cap('The list of notices could not be read.') : f.kicz.cuba.length
+      ? h('ul', { class: 'rows stack' }, f.kicz.cuba.map((k) => h('li', {}, h('span', { class: 'tagc is-special' }, 'Names Cuba'), h('div', {}, link(k.url, k.title), k.firstSeen ? h('p', { class: 'when' }, `New ${since(k.firstSeen)}.`) : null))))
+      : cap(`None names Cuba, out of ${f.kicz.total} in force worldwide.${f.kicz.nearby.length ? ` Nearest: ${f.kicz.nearby.map((k) => k.title.replace(/^KICZ NOTAM\s*/i, '').replace(/\s*-?\s*Security\s*-?\s*United States of America\s*/i, ' ').replace(/\s+/g, ' ').trim()).slice(0, 2).join('; ')}.` : ''}`),
+    h('h4', {}, 'Flight restrictions in Florida and Puerto Rico'),
+    f.parts.tfrs !== true ? cap('The list of restrictions could not be read.') : f.tfrs.length
+      ? h('ul', { class: 'rows tight' }, f.tfrs.slice(0, 7).map((x) => h('li', {}, h('span', { class: 'tagc' }, TFR_KIND[x.type] || x.type), h('div', {}, link(x.url, x.where.split(',').slice(0, 2).join(',').replace(/\b([A-Z])([A-Z]{2,})\b/g, (m, c1, c2) => c1 + c2.toLowerCase()).replace(/\bFL\b/, 'Florida').replace(/\bPR\b/, 'Puerto Rico'))), h('span', { class: 'when' }, x.created ? `since ${dayMonth.format(new Date(`${x.created}T12:00:00Z`))}` : ''))))
+      : cap('None in force.'),
+  ];
+  return t;
+}
+
+function signFlights(cf, now) {
+  const t = { id: 'flights', label: 'US airline flights to Cuba', state: 'unknown', big: 'Counting has just started', sub: 'American Airlines and other US airlines, into and out of Havana and other Cuban airports.', detail: [] };
+  const r = cubaFlightsReading(cf, now);
+  if (!r) return t;
+  const inbound = r.inAir.filter((x) => x.dir === 'to');
+  t.state = r.stopped ? 'changed' : r.last || inbound.length ? 'normal' : 'unknown';
+  t.big = inbound.length
+    ? `${inbound[0].call} is heading into ${inbound[0].airport} now`
+    : r.last ? `Last flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : 'No flight seen heading in yet';
+  t.sub = `Today: ${plural(r.today.american, 'American Airlines flight')} in, ${r.today.other} by other US airlines, ${r.today.out} out.${r.stopped ? ' None for 24 hours.' : ''}`;
+  const box = h('div', { class: 'chart' });
+  const full = cf.days.filter((d) => d.d !== cf.today && d.runs >= 200).length;
+  t.detail = [
+    cap('An attack is unlikely while American airliners and their crews are on the ground in Cuba. If the flights stop coming, that is worth noticing.'),
+    h('h4', {}, 'Flights seen in the past two days'),
+    cf.flights.length
+      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 14).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? 'In' : 'Out'), h('div', {}, `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
+      : cap('None yet. A flight is listed about half an hour after it lands or leaves.'),
+    h('h4', {}, 'Flights in, by day'),
+    box,
+    h('ul', { class: 'legend' }, FLIGHT_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
+    cap(`Counted since ${clock.format(new Date(cf.since))} Havana time. ${full < 3 ? `A usual level needs three full days: ${full} so far.` : `Usual: ${r.usual} a day.`} Airline routes are not published for free, so a flight is recognised by coming down low near a Cuban airport. Receivers near Cuba are few, so some flights are missed.`),
+  ];
+  t.after = () => barChart(box, cf.days, FLIGHT_SERIES, { height: 120, slots: 21, unit: 'flights in', label: 'US airline flights into Cuba per day' });
+  return t;
+}
+
+function signTankers(surge) {
+  const t = { id: 'tank', label: 'Tankers and transports', state: 'unknown', big: 'Counting has just started', sub: 'US military refuelling and cargo aircraft between Florida and the Caribbean.', detail: [] };
+  if (!surge?.days?.length) return t;
+  const r = tankerSurge(surge);
+  const today = surge.days.find((d) => d.d === surge.today) || { tanker: 0, airlift: 0, watch: 0 };
+  t.state = r?.high ? 'changed' : 'normal';
+  t.big = `${plural(today.tanker, 'tanker')}, ${plural(today.airlift, 'transport')} today`;
+  const full = surge.days.filter((d) => d.d !== surge.today && d.runs >= 100).length;
+  t.sub = r?.usual != null ? `Usual: ${r.usual} tankers a day.${r.high ? ' That is a surge.' : ''}` : 'US military refuelling and cargo aircraft between Florida and the Caribbean. No usual level yet.';
+  const box = h('div', { class: 'chart' });
+  t.detail = [
+    cap('Refuelling tankers and transports gather before an operation, and they fly with transponders on. Each figure is the number of different aircraft seen in a day, Havana time.'),
+    box,
+    h('ul', { class: 'legend' }, SURGE_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
+    cap(`Counted since ${clock.format(new Date(surge.since))} Havana time. ${full < 7 ? `A usual level needs a week of full days: ${full} so far. Until then, 10 or more tankers in a day counts as a surge.` : 'Three times the usual number of tankers, and at least 6, counts as a surge.'} Aircraft flying with transponders off are not seen.`),
+  ];
+  t.after = () => barChart(box, surge.days, SURGE_SERIES, { height: 130, label: 'Military tankers, transports and surveillance aircraft seen per day' });
+  return t;
+}
+
+function signAdvice(sg) {
+  const us = sg.travel?.level ? [{ country: 'United States', rank: sg.travel.level - 1, text: `Level ${sg.travel.level} of 4${sg.travel.departure ? `, embassy departure ${sg.travel.departure}` : ''}`, changed: sg.travel.changed, url: sg.travel.url }] : [];
+  const adv = [...us, ...(sg.advisories?.items || [])];
+  const t = { id: 'adv', label: 'Travel advice', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  if (!adv.length) return t;
+  const top = adv.filter((x) => x.rank === 3);
+  t.state = sg.travel?.departure === 'ordered' ? 'alarm' : top.length || sg.travel?.departure ? 'changed' : 'normal';
+  t.big = sg.travel?.departure ? `US embassy departure ${sg.travel.departure}` : top.length ? `${top.map((x) => x.country).join(' and ')}: avoid all travel` : 'No government says leave';
+  t.sub = adv.map((x) => `${x.country.replace('United States', 'US').replace('United Kingdom', 'UK')} ${x.rank + 1} of 4`).join(' · ');
+  t.detail = [
+    stale(sg.advisories),
+    cap('A government that tells its citizens to leave, or pulls embassy staff out, often acts on warnings the public has not seen.'),
+    h('ul', { class: 'advice' }, adv.map((x) => h('li', {},
+      h('b', {}, link(x.url, x.country)),
+      h('span', { class: 'steps', role: 'img', 'aria-label': `${x.rank + 1} of 4` }, [0, 1, 2, 3].map((k) => h('i', { class: k <= x.rank ? (x.rank === 3 ? 'on top' : 'on') : '' }))),
+      h('span', { class: 'say' }, x.text),
+      h('span', { class: 'when' }, x.changed ? `changed ${(Date.now() - Date.parse(x.changed) > 300 * 864e5 ? shortDate : dayMonth).format(new Date(x.changed))}` : ''),
+    ))),
+    cap(`Four steps: ${RANKS.join(', ')}. The current advice is mostly about shortages and blackouts. What to watch for is a move to the last step, or an ordered departure of US embassy staff.`),
+  ];
+  return t;
+}
+
+function signFleet(fleet, now) {
+  const posts = fleet?.posts || [];
+  const t = { id: 'fleet', label: 'Navy ships nearby', state: 'unknown', big: 'Not read yet', sub: '', detail: [] };
+  if (!posts.length) return t;
+  const p0 = posts[0];
+  const near = fleetNear(fleet, now);
+  t.state = near?.big.length ? 'changed' : 'normal';
+  t.big = near?.big.length ? `${near.big.map((x) => x.name).join(', ')} in the ${near.big[0].region}` : `${plural(p0.near, 'ship')} named in nearby waters`;
+  t.sub = `Weekly tracker of ${dayMonth.format(new Date(p0.date))}${p0.ships?.length ? `: ${p0.ships.map((x) => x.name).slice(0, 3).join(', ')}` : ''}.`;
+  const box = h('div', { class: 'chart' });
+  const pts = [...posts].reverse().map((q) => [Date.parse(q.date), q.near]);
+  const counted = posts.find((q) => q.deployed != null);
+  t.detail = [
+    stale(fleet),
+    cap('Ships that the weekly Fleet and Marine Tracker of USNI News (US Naval Institute) names in the Caribbean, the western Atlantic and Florida ports.'),
+    p0.ships?.length ? h('ul', { class: 'rows tight' }, p0.ships.map((x) => h('li', {}, h('span', { class: 'tagc' }, x.hull), h('div', {}, x.name), h('span', { class: 'when' }, x.region)))) : cap('The latest tracker names no ship in these waters.'),
+    h('h4', {}, 'Ships named nearby, by week'),
+    box,
+    h('p', { class: 'cap' }, link(p0.url, `Tracker of ${shortDate.format(new Date(p0.date))}`), `. ${counted ? `Navy-wide, ${counted.deployed} ships were deployed on ${dayMonth.format(new Date(counted.date))}. ` : ''}It lists mainly carrier and amphibious groups and no submarines. Ships reported on X are in the map section.`),
+  ];
+  if (pts.length > 1) t.after = () => lineChart(box, pts, { fmt: (v) => String(Math.round(v)), zero: true, height: 120, span: 'months', label: 'Ships named in nearby waters, by week' });
+  return t;
+}
+
+const openSigns = new Set();
+const SIGN_STATE = { normal: 'Normal', changed: 'Changed', alarm: 'Alarm', unknown: 'No reading' };
 let signsSig = '';
 function renderSigns() {
   const sg = state.signals || {};
+  const cf = state.history?.cubaFlights;
   const surge = state.history?.surge;
-  const sig = JSON.stringify([sg.faa, sg.advisories, sg.fleet, sg.travel, surge]);
+  const sig = JSON.stringify([sg.faa, sg.advisories, sg.fleet, sg.travel, surge, cf]);
   if (sig === signsSig) return;
   signsSig = sig;
-  const put = (id, ...kids) => $(`#${id} .sg-body`).replaceChildren(...kids.flat().filter(Boolean));
-  const none = (text) => h('p', { class: 'cap' }, text);
-
-  // 1. Airspace
-  const f = sg.faa;
-  if (!f?.parts) put('sg-air', none('Not read yet.'));
-  else {
-    const quiet = ['volume', 'weather', 'routine'].filter((c) => f.counts?.[c]).map((c) => `${f.counts[c]} for ${CAUSE[c]}`);
-    put('sg-air',
-      stale(f),
-      h('p', { class: 'cap' }, 'Flight routes into Miami and the Caribbean that the FAA (Federal Aviation Administration) has changed, with the reason it gives.'),
-      f.parts.advisories !== true ? none('Route advisories could not be read.') : f.advisories.length
-        ? h('ul', { class: 'rows two' }, f.advisories.map((a) => h('li', {},
-            h('span', { class: `tagc is-${a.cause}` }, CAUSE[a.cause]),
-            h('div', {},
-              link(a.url, a.name),
-              h('p', { class: 'cap' }, a.why),
-              h('p', { class: 'when' }, a.ends ? `In force until ${clock.format(new Date(a.ends))} Havana time${a.extension ? `, with a ${a.extension} chance of being extended` : ''}.` : `Sent ${since(a.sent)}.`),
-            ),
-          )))
-        : none('No route advisory in force gives a reason other than volume, weather or staffing.'),
-      quiet.length ? h('p', { class: 'cap' }, `Also in force and routine: ${quiet.join(', ')}.`) : null,
-      h('h4', {}, 'US security notices to airlines'),
-      f.parts.kicz !== true ? none('The list of notices could not be read.') : f.kicz.cuba.length
-        ? h('ul', { class: 'rows' }, f.kicz.cuba.map((k) => h('li', {}, h('span', { class: 'tagc is-special' }, 'Names Cuba'), h('div', {}, link(k.url, k.title)), h('span', { class: 'when' }, k.firstSeen ? `new ${since(k.firstSeen)}` : ''))))
-        : none(`None names Cuba, out of ${f.kicz.total} in force worldwide.${f.kicz.nearby.length ? ` Nearest: ${f.kicz.nearby.map((k) => k.title.replace(/^KICZ NOTAM\s*/i, '').replace(/\s*-?\s*Security\s*-?\s*United States of America\s*/i, ' ').replace(/\s+/g, ' ').trim()).slice(0, 2).join('; ')}.` : ''}`),
-      h('h4', {}, 'Flight restrictions in Florida and Puerto Rico'),
-      f.parts.tfrs !== true ? none('The list of restrictions could not be read.') : f.tfrs.length
-        ? h('ul', { class: 'rows tight' }, f.tfrs.slice(0, 7).map((t) => h('li', {}, h('span', { class: 'tagc' }, TFR_KIND[t.type] || t.type), h('div', {}, link(t.url, t.where.split(',').slice(0, 2).join(',').replace(/\b([A-Z])([A-Z]+)\b/g, (_, a2, b2) => (b2.length > 1 ? a2 + b2.toLowerCase() : a2 + b2)))), h('span', { class: 'when' }, t.created ? `since ${dayMonth.format(new Date(`${t.created}T12:00:00Z`))}` : ''))))
-        : none('None in force.'),
-    );
-  }
-
-  // 2. Tankers and transports
-  if (!surge?.days?.length) put('sg-tank', none('Counting starts with the next reading of aircraft.'));
-  else {
-    const today = surge.days.find((d) => d.d === surge.today) || { tanker: 0, airlift: 0, watch: 0 };
-    const box = h('div', { class: 'chart' });
-    const full = surge.days.filter((d) => d.runs >= 100).length;
-    put('sg-tank',
-      h('p', { class: 'cap' }, 'Military refuelling tankers and transports seen with transponders on, between Florida and the southern Caribbean. Different aircraft per day, Havana time.'),
-      h('div', { class: 'stats' },
-        h('div', {}, h('b', {}, String(today.tanker)), h('span', {}, 'tankers today')),
-        h('div', {}, h('b', {}, String(today.airlift)), h('span', {}, 'transports today')),
-        h('div', {}, h('b', {}, surge.now ? String(surge.now.tanker + surge.now.airlift) : '?'), h('span', {}, 'in the air now')),
-      ),
-      box,
-      h('ul', { class: 'legend' }, SURGE_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
-      h('p', { class: 'cap' }, `Counted since ${clock.format(new Date(surge.since))}. ${full < 7 ? `A normal level needs a week of full days: ${full} so far. Until then, 10 or more tankers in a day counts as a surge.` : 'Three times the usual number of tankers, and at least 6, counts as a surge.'} Aircraft flying with transponders off are not seen.`),
-    );
-    queueMicrotask(() => barChart(box, surge.days, SURGE_SERIES, { height: 130, label: 'Military tankers, transports and surveillance aircraft seen per day' }));
-  }
-
-  // 3. Travel advice
-  const us = sg.travel?.level ? [{ country: 'United States', rank: sg.travel.level - 1, text: `Level ${sg.travel.level} of 4${sg.travel.departure ? `, embassy departure ${sg.travel.departure}` : ''}`, changed: sg.travel.changed, url: sg.travel.url }] : [];
-  const adv = [...us, ...(sg.advisories?.items || [])];
-  put('sg-adv',
-    stale(sg.advisories),
-    h('p', { class: 'cap' }, 'A government that tells its citizens to leave, or pulls embassy staff out, often acts on warnings the public has not seen.'),
-    adv.length
-      ? h('ul', { class: 'advice' }, adv.map((a) => h('li', {},
-          h('b', {}, link(a.url, a.country)),
-          h('span', { class: 'steps', role: 'img', 'aria-label': `${a.rank + 1} of 4` }, [0, 1, 2, 3].map((k) => h('i', { class: k <= a.rank ? (a.rank === 3 ? 'on top' : 'on') : '' }))),
-          h('span', { class: 'say' }, a.text),
-          h('span', { class: 'when' }, a.changed ? `changed ${(Date.now() - Date.parse(a.changed) > 300 * 864e5 ? shortDate : dayMonth).format(new Date(a.changed))}` : ''),
-        )))
-      : none('Not read yet.'),
-    adv.length ? h('p', { class: 'cap' }, `Four steps: ${RANKS.join(', ')}. The current advice is mostly about shortages and blackouts. What to watch for is a move to the last step, or an ordered departure of US embassy staff.`) : null,
+  const now = Date.now();
+  planes?.setWatched((cf?.active || []).map((x) => x.call));
+  const tiles = [signAirspace(sg.faa, now), signFlights(cf, now), signTankers(surge), signAdvice(sg), signFleet(sg.fleet, now)];
+  $('#sign-tiles').replaceChildren(
+    ...tiles.map((t) => {
+      const d = h('details', { class: `sign is-${t.state}`, id: `sign-${t.id}` },
+        h('summary', {},
+          h('span', { class: 'slabel' }, t.label),
+          h('span', { class: `state is-${t.state}` }, SIGN_STATE[t.state]),
+          h('b', { class: 'sbig' }, t.big),
+          t.sub ? h('span', { class: 'ssub' }, t.sub) : null,
+          t.detail.length ? h('span', { class: 'smore' }, 'Show detail') : null,
+        ),
+        h('div', { class: 'sdetail' }, t.detail.flat().filter(Boolean)),
+      );
+      d.open = openSigns.has(t.id);
+      // Charts are drawn when the tile opens, since a closed tile has no width to draw into.
+      let drawn = false;
+      const paint = () => { if (d.open && !drawn && t.after) { drawn = true; t.after(); } };
+      d.addEventListener('toggle', () => { if (d.open) openSigns.add(t.id); else openSigns.delete(t.id); paint(); });
+      queueMicrotask(paint);
+      return d;
+    }),
   );
-
-  // 4. Navy ships
-  const posts = sg.fleet?.posts || [];
-  if (!posts.length) put('sg-fleet', none('Not read yet.'));
-  else {
-    const p0 = posts[0];
-    const counted = posts.find((q) => q.deployed != null);
-    const box = h('div', { class: 'chart' });
-    const pts = [...posts].reverse().map((q) => [Date.parse(q.date), q.near]);
-    put('sg-fleet',
-      stale(sg.fleet),
-      h('p', { class: 'cap' }, 'Ships the weekly Fleet and Marine Tracker of USNI News (US Naval Institute) names in the Caribbean, the western Atlantic and Florida ports.'),
-      h('div', { class: 'stats' },
-        h('div', {}, h('b', {}, String(p0.near)), h('span', {}, `named nearby, ${dayMonth.format(new Date(p0.date))}`)),
-        counted ? h('div', {}, h('b', {}, String(counted.deployed)), h('span', {}, `deployed worldwide, ${dayMonth.format(new Date(counted.date))}`)) : null,
-      ),
-      box,
-      p0.ships?.length ? h('ul', { class: 'rows tight' }, p0.ships.map((x) => h('li', {}, h('span', { class: 'tagc' }, x.hull), h('div', {}, x.name), h('span', { class: 'when' }, x.region)))) : none('The latest tracker names no ship in these waters.'),
-      h('p', { class: 'cap' }, link(p0.url, `Tracker of ${shortDate.format(new Date(p0.date))}`), '. It is published weekly, lists mainly carrier and amphibious groups, and does not list submarines. Ships near Cuba reported on X are in the map section.'),
-    );
-    if (pts.length > 1) queueMicrotask(() => lineChart(box, pts, { fmt: (v) => String(Math.round(v)), zero: true, height: 120, span: 'months', label: 'Ships named in nearby waters, by week' }));
-  }
 }
 
 // ---------- indicators ----------
@@ -714,7 +792,7 @@ function renderTimeline(r) {
 function draw({ lists = true } = {}) {
   let r;
   try {
-    r = assess({ items: allItems(), signals: state.signals, travel: state.signals?.travel, aircraft: state.aircraft, history: state.history?.samples, surge: state.history?.surge, now: Date.now() });
+    r = assess({ items: allItems(), signals: state.signals, travel: state.signals?.travel, aircraft: state.aircraft, history: state.history?.samples, surge: state.history?.surge, cubaFlights: state.history?.cubaFlights, now: Date.now() });
   } catch (e) {
     console.error(e);
     $('#level').textContent = 'Unavailable';

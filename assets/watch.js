@@ -201,19 +201,36 @@ function posture({ aircraft, list, history, surge, fleet, now }) {
   return out;
 }
 
+// US airline flights into Cuba, as the collector recognises them. stopped is true when they used to
+// come at least twice a day and none has been seen heading in for 24 hours.
+export function cubaFlightsReading(cf, now) {
+  if (!cf?.days?.length) return null;
+  const inbound = (cf.flights || []).filter((f) => f.dir === 'to');
+  const last = inbound[0] || null;
+  const full = cf.days.filter((d) => d.d !== cf.today && d.runs >= 200);
+  const usual = full.length >= 3 ? median(full.map((d) => d.american + d.other)) : null;
+  const today = cf.days.find((d) => d.d === cf.today) || { american: 0, other: 0, out: 0 };
+  const quiet = !inbound.some((f) => now - Date.parse(f.at) < 24 * H) && !(cf.active || []).some((a) => a.dir === 'to');
+  return { last, usual, today, stopped: usual != null && usual >= 2 && quiet, inAir: cf.active || [] };
+}
+
 // What the FAA (Federal Aviation Administration) has in force. Returns evidence rows in the same shape
 // as news stories, marked official, so they show under the indicator and at the top of the page.
 export function faaReading(faa, now) {
   if (!faa) return { special: [], cuba: [], prohibition: false };
   const row = (title, url, ts) => ({ lead: { title, url }, first: ts ? Date.parse(ts) : now, ts: ts ? Date.parse(ts) : now, outlets: ['FAA'], official: true });
-  const special = (faa.advisories || []).filter((a) => a.cause === 'special' && (!a.ends || Date.parse(a.ends) > now))
-    .map((a) => row(`FAA flight routing advisory: ${a.why || a.name}`, a.url, a.sent));
+  const live = (faa.advisories || []).filter((a) => a.cause === 'special' && (!a.ends || Date.parse(a.ends) > now));
+  // One line for all of them: the count is the news, not each route.
+  const special = live.length
+    ? [row(`FAA has ${live.length === 1 ? 'a flight reroute' : `${live.length} flight reroutes`} in force around Florida, giving "special operations" as the reason`, 'https://www.fly.faa.gov/adv/advADB', live.map((a) => a.sent).sort().pop())]
+    : [];
+  special.count = live.length;
   const named = faa.kicz?.cuba || [];
   const cuba = named.map((k) => row(k.title, k.url, k.firstSeen));
   return { special, cuba, prohibition: named.some((k) => /prohibit/i.test(k.title)) };
 }
 
-function airspace({ aircraft, list, history, faa, now }) {
+function airspace({ aircraft, list, history, faa, cubaFlights, now }) {
   const closed = pick(list, (s) => PAT.airClosed.test(textOf(s)) && !hedged.test(s.lead.title), now, 24);
   const moves = pick2(list, (s) => s.topics.includes('airspace'), now, 24);
   const f = faaReading(faa, now);
@@ -221,13 +238,16 @@ function airspace({ aircraft, list, history, faa, now }) {
   const civil = aircraft?.ok ? aircraft.list.filter((a) => a.cls !== 'mil' && a.over).length : null;
   const base = baseline(history, 'civilOver', now);
   const ratio = civil != null && base && base.value >= 8 ? civil / base.value : null;
-  const notice = f.special.length || f.cuba.length;
+  const us = cubaFlightsReading(cubaFlights, now);
+  const notice = f.special.length || f.cuba.length || us?.stopped;
   out.state = closed.length || f.prohibition || (ratio != null && ratio < 0.3) ? 'alarm' : moves.length || notice || (ratio != null && ratio < 0.6) ? 'changed' : civil == null && !moves.length ? 'unknown' : 'normal';
   out.line = `${civil == null ? 'No aircraft data right now.' : `${plural(civil, 'civil aircraft', 'civil aircraft')} over Cuba now.`}${moves.length ? ` ${moves[0].lead.title}` : ''}`;
   if (ratio != null) out.notes.push(`That is ${Math.round(ratio * 100)}% of the usual ${base.value}. Traffic thinning out is an early sign that airlines are avoiding the area.`);
   else out.notes.push('No comparison with a normal day yet: the page needs a full day of readings first.');
   if (closed.length) out.notes.push('Outlets report a closure of airspace or a halt to flights.');
-  if (f.special.length) out.notes.push(`${plural(f.special.length, 'FAA traffic advisory', 'FAA traffic advisories')} in force with "special operations" given as the reason. The FAA does not say what the operations are.`);
+  if (f.special.length) out.notes.push(`${plural(f.special.count, 'FAA traffic advisory', 'FAA traffic advisories')} in force with "special operations" given as the reason. The FAA does not say what the operations are.`);
+  if (us?.stopped) out.notes.push(`No US airline flight has been seen heading into Cuba for 24 hours. The usual number is ${us.usual} a day.`);
+  else if (us?.last) out.notes.push(`Last US airline flight seen heading into Cuba: ${us.last.call} to ${us.last.airport}, ${ago(Date.parse(us.last.at), now)}.`);
   if (f.cuba.length) out.notes.push(`${plural(f.cuba.length, 'US security notice')} for airlines names Cuba.`);
   else if (faa?.parts?.kicz === true) out.notes.push('No US security notice for airlines names Cuba.');
   return out;
