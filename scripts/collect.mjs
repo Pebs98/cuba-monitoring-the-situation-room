@@ -734,9 +734,16 @@ export async function fetchAircraft() {
   for (const p of providers) {
     try {
       const seen = new Map();
+      // Aircraft between the map's area and Miami. They are not drawn, but an airliner seen here after
+      // it went into Cuba has plainly come back out, even when its return leg was missed on the way.
+      const north = new Map();
       for (const [lat, lon] of POINTS) {
         const j = await getJson(p.point(lat, lon));
-        for (const a of j.ac || j.aircraft || []) if (a.lat != null && inBox(a, WATCH)) seen.set(a.hex, a);
+        for (const a of j.ac || j.aircraft || []) {
+          if (a.lat == null) continue;
+          if (inBox(a, WATCH)) seen.set(a.hex, a);
+          else if (a.lat > WATCH.n && a.lat <= 26.5 && a.lon >= -83.5 && a.lon <= -79.5 && a.flight) north.set(a.hex, { hex: a.hex, flight: a.flight.trim() });
+        }
         await new Promise((r) => setTimeout(r, 1200)); // both ask for at most one request a second
       }
       const mil = await getJson(p.mil);
@@ -746,7 +753,7 @@ export async function fetchAircraft() {
         lat: a.lat, lon: a.lon, alt_baro: a.alt_baro ?? null, gs: a.gs ?? null, track: a.track ?? null,
         squawk: a.squawk || '', dbFlags: a.dbFlags || 0, seen_pos: a.seen_pos ?? 0,
       }));
-      return { provider: p.host, ac };
+      return { provider: p.host, ac, north: [...north.values()] };
     } catch (e) {
       lastErr = e;
     }
@@ -758,9 +765,9 @@ async function collectPlanes(prevStatus) {
   const t0 = Date.now();
   const prev = prevStatus.find((s) => s.id === 'planes');
   try {
-    const { provider, ac } = await fetchAircraft();
+    const { provider, ac, north } = await fetchAircraft();
     return {
-      planes: { generatedAt: new Date().toISOString(), provider, ac },
+      planes: { generatedAt: new Date().toISOString(), provider, ac, north },
       status: [{ id: 'planes', name: 'Aircraft snapshot', group: 'signal', ok: true, count: ac.length, ms: Date.now() - t0, error: '', lastOk: new Date(now).toISOString() }],
     };
   } catch (e) {
@@ -906,6 +913,11 @@ function collectCubaFlights(planes) {
       if (a.lat < t.southLat) Object.assign(t, { southLat: a.lat, southLon: a.lon });
       if (t.lowAlt == null || alt < t.lowAlt) Object.assign(t, { lowAlt: alt, lowLat: a.lat, lowLon: a.lon, lowAt: now });
     }
+    // Any later sighting of an aircraft that went in, here or on the way to Miami, means it has left.
+    const inView = new Set([...planes.ac, ...(planes.north || [])].map((a) => a.hex));
+    for (const f of kept.flights) {
+      if (f.dir === 'to' && f.hex && !f.outAt && now - Date.parse(f.at) < 8 * 3600e3 && now - Date.parse(f.at) > 20 * 60000 && inView.has(f.hex)) f.outAt = new Date(now).toISOString();
+    }
     for (const [call, t] of Object.entries(kept.tracks)) {
       if (now - t.last < 25 * 60000) continue;
       const j = judgeCubaFlight(t);
@@ -933,12 +945,12 @@ function collectCubaFlights(planes) {
       havana: of.filter((f) => f.dir === 'to' && f.airport === 'Havana' && american(f)).length,
     };
   });
-  // On the ground in Cuba now: a flight seen going in within the past five hours whose aircraft has not
-  // been seen coming back out. Aircraft turn round in an hour or two and none stays overnight, so an
+  // On the ground in Cuba now: a flight seen going in within the past three and a half hours whose
+  // aircraft has not been seen since, here or on the way to Miami. Aircraft turn round in an hour or two and none stays overnight, so an
   // older arrival with no return seen is a return that was missed, not an aircraft still there.
-  const cameOut = (f) => kept.flights.some((g) => g.dir === 'from' && g.hex && g.hex === f.hex && Date.parse(g.at) > Date.parse(f.at))
+  const cameOut = (f) => !!f.outAt || kept.flights.some((g) => g.dir === 'from' && g.hex && g.hex === f.hex && Date.parse(g.at) > Date.parse(f.at))
     || Object.values(kept.tracks).some((t) => t.hex && t.hex === f.hex && t.first > Date.parse(f.at) + 15 * 60000);
-  const ground = kept.flights.filter((f) => f.dir === 'to' && f.hex && now - Date.parse(f.at) < 5 * 3600e3 && !cameOut(f))
+  const ground = kept.flights.filter((f) => f.dir === 'to' && f.hex && now - Date.parse(f.at) < 3.5 * 3600e3 && !cameOut(f))
     .map((f) => ({ call: f.call, airline: f.airline, airport: f.airport, since: f.at }));
   // The usual timetable, learned from the past week: a Havana flight number seen on most full days,
   // with the middle of the times it passed out of view. Today each one is seen, still due, or missing
@@ -977,7 +989,7 @@ function collectCubaFlights(planes) {
     row.ret = Object.entries(tally).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
     const todays = past.find((f) => havanaDay(Date.parse(f.at)) === havanaDay(now));
     const back = todays && returnOf(todays);
-    row.out = back ? { call: back.call, at: back.at } : null;
+    row.out = back ? { call: back.call, at: back.at } : todays?.outAt ? { call: row.ret || '', at: todays.outAt } : null;
     row.week = gridDays.map((d) => past.find((f) => havanaDay(Date.parse(f.at)) === d)?.at || null);
   }
   // How many US airline aircraft are being followed now, and how low the lowest is: proof the watch is running.
@@ -1006,7 +1018,8 @@ async function main() {
   const history = collectHistory(p.planes);
   const all = { news: n.news, signals: s.signals, planes: p.planes, status, history };
   // The next run gets everything back. The page gets the same, less what it does not use.
-  const published = { ...all, news: publishedNews(n.news), history: publishedHistory(history) };
+  // The list of aircraft north of the map is for the flight watch only, so it is not published.
+  const published = { ...all, news: publishedNews(n.news), history: publishedHistory(history), planes: { ...p.planes, north: undefined } };
   for (const name of Object.keys(all)) {
     fs.writeFileSync(path.join(STATE, `${name}.json`), JSON.stringify(all[name]));
     fs.writeFileSync(path.join(DATA, `${name}.json`), JSON.stringify(published[name]));

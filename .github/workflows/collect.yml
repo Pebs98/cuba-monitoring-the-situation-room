@@ -60,7 +60,16 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      # GitHub now and then cannot find the artifact it was just given. One more try a little later
+      # nearly always works, so the run only fails if both do.
       - id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 25
+      - name: Deploy again
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       # Start the live aircraft feed without waiting for its own schedule, if someone is watching.
