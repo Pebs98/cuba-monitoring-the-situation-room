@@ -49,7 +49,7 @@ const json = (body, maxAge = 0, status = 200) =>
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
-const X_VERSION = 3;
+const X_VERSION = 4;
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
 const X_ANALYSTS = ['agusantonetti'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
@@ -89,7 +89,7 @@ async function askGrok(env, lastModel) {
     '"bearing": "N, NE, E, SE, S, SW, W or NW of that place if the report says, otherwise null", ' +
     '"quote": "the exact words from the post that give the position", "url": "link to the post", "posted_at": "ISO 8601 UTC time", "handle": "account that posted it"}. ' +
     'Use "north coast of Cuba" or "south coast of Cuba" when a report names only that side. Never guess a position: if a report only says "off Cuba", set near to null.\n' +
-    `5. "analysts": the most recent posts about this subject from the last 48 hours by ${X_ANALYSTS.map((x) => '@' + x).join(', ')}, their own posts and quote posts but not replies. At most 5, newest first.\n` +
+    `5. "analysts": the most recent posts about this subject from the last 48 hours by ${X_ANALYSTS.map((x) => '@' + x).join(', ')}, only posts they wrote themselves (original posts, threads and quote posts with their own comment). Leave out plain reposts of other accounts and replies. At most 5, newest first.\n` +
     `Every post in lists 1, 2, 3 and 5 has this shape: ${post}\n` +
     'Return ONLY a JSON object {"outlets": [...], "officials": [...], "viral": [...], "ships": [...], "analysts": [...]}, with no prose and no code fence. ' +
     'Never invent, merge or paraphrase a post, and never invent a number. An empty list is fine.';
@@ -141,7 +141,8 @@ async function askGrok(env, lastModel) {
           quote: str(x.quote, 260), url: /^https:\/\//.test(x.url || '') ? x.url : handle ? `https://x.com/${handle}` : null, ts: when(x.posted_at), handle,
         };
       });
-    const analysts = posts(parsed.analysts, 5).filter((p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()));
+    // A repost is someone else's words, so it does not belong in the analyst's row.
+    const analysts = posts(parsed.analysts, 8).filter((p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text)).slice(0, 5);
     return { outlets: posts(parsed.outlets, 9), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), analysts, ships, model, usage: j.usage || null };
   }
   throw new Error(err);
