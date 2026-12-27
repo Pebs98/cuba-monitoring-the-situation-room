@@ -205,7 +205,8 @@ export function initPlanes({ onStats }) {
   const closeNotes = () => siteMarkers.forEach((m) => m.closeTooltip());
   map.on('click', closeNotes);
   const unplacedBox = h('div', { class: 'unplaced', hidden: true });
-  const corner = L.control({ position: 'bottomleft' });
+  // On a phone the map is a small box with the zoom buttons at the bottom left, so the note goes to the top.
+  const corner = L.control({ position: PHONE.matches ? 'topleft' : 'bottomleft' });
   corner.onAdd = () => unplacedBox;
   corner.addTo(map);
   const zoomClass = () => map.getContainer().classList.toggle('zoomed', map.getZoom() >= 7.5);
@@ -598,7 +599,7 @@ export function initPlanes({ onStats }) {
       // A named ship that no report puts anywhere in particular still belongs on the map. It is
       // listed in a corner instead of being drawn at a spot nobody reported.
       unplacedBox.hidden = !unplaced.length;
-      unplacedBox.replaceChildren(h('b', {}, 'Reported off Cuba, place not given'), ...unplaced.map((n) => h('span', {}, n)));
+      unplacedBox.replaceChildren(h('b', {}, 'Off Cuba, place not given: '), unplaced.slice(0, 3).join(', '), unplaced.length > 3 ? ` and ${unplaced.length - 3} more` : '');
       return out;
     },
   };

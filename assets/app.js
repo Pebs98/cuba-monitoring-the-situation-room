@@ -197,7 +197,9 @@ function renderX() {
 // Several posts often describe the same ship. Reports are merged by ship name into one entry, which
 // keeps the most precise position and lists every report. Ships with no name cannot be told apart, so
 // they are merged by stated type, and are not drawn while a named ship is, since they are probably it.
-const UNNAMED = /^(unnamed|unidentified|unknown)\b/i;
+// A report names a ship only when it gives a proper name, which for US ships starts with USS, USNS or USCGC.
+// "U.S. Navy warship" or "unnamed destroyer" describes a ship without naming it.
+const UNNAMED = { test: (name) => !/^(uss|usns|uscgc)\s/i.test(name) };
 function mergeShips(list) {
   const precision = (r) => (r.near && r.distance_nm != null && r.bearing ? 3 : r.near && r.distance_nm != null ? 2 : r.near ? 1 : 0);
   const at = (r) => Date.parse(r.ts) || 0;

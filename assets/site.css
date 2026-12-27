@@ -456,9 +456,9 @@ table.actable tr.row-cuban td:first-child { color: var(--changed); }
 .sitelist button:hover { text-decoration-color: var(--text); }
 .ship i { display: block; width: 12px; height: 12px; margin: 1px; background: var(--ship); border: 1.5px solid #000; transform: rotate(45deg); border-radius: 2px; }
 .ship span { position: absolute; left: 18px; top: -2px; white-space: nowrap; font: 600 11.5px/1.4 var(--body); color: var(--ship); background: rgba(0, 0, 0, .8); padding: 0 6px; border-radius: 4px; }
-.unplaced { display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 8px; background: rgba(0, 0, 0, .78); border: 1px dashed var(--ship); font: 12px/1.35 var(--body); color: var(--ship); max-width: 240px; }
+.unplaced { padding: 4px 9px; border-radius: 8px; background: rgba(0, 0, 0, .82); border: 1px dashed var(--ship); font: 11.5px/1.4 var(--body); color: var(--ship); max-width: min(260px, 62vw); }
 .unplaced[hidden] { display: none; }
-.unplaced b { font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--soft); }
+.unplaced b { font-weight: 500; color: var(--soft); }
 .ship-zone { stroke: var(--ship); stroke-opacity: .55; stroke-width: 1; stroke-dasharray: 3 4; fill: var(--ship); fill-opacity: .07; }
 
 .foot { color: var(--faint); font-size: 13px; padding: 12px 20px; margin-top: 4px; margin-bottom: 16px; }

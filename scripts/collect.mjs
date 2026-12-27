@@ -398,6 +398,14 @@ const SIGNALS = {
         }
       }));
       it.hist = Object.fromEntries(read.filter(Boolean));
+      // The market list and the price history are separate readings that can differ by a point or two.
+      // The newest price in the history is the fresher one, so the headline figure follows it, and every
+      // range ends on that same point: the number above a chart is always the number the line ends on.
+      const newest = Object.values(it.hist).map((pts) => pts[pts.length - 1]).sort((x, y) => y[0] - x[0])[0];
+      if (newest && now - newest[0] < 45 * 60000) {
+        it.prob = newest[1];
+        for (const pts of Object.values(it.hist)) if (pts[pts.length - 1][0] < newest[0]) pts.push(newest);
+      }
       const dayAgo = (it.hist.w || []).filter((d) => d[0] <= now - 864e5).pop();
       if (dayAgo) it.change24 = Math.round((it.prob - dayAgo[1]) * 10) / 10;
     }
