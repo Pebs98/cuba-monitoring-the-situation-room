@@ -172,6 +172,57 @@ h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .tabs { display: flex; margin: 4px 0; }
 #range-tabs button { padding: 4px 12px; font-size: 12.5px; }
 
+/* US airliners in Havana */
+.fl { display: flex; flex-direction: column; gap: 16px; }
+.fl-top { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.fl-stat { border: 1px solid var(--edge); border-radius: 14px; padding: 12px 15px; background: rgba(255, 255, 255, .03); }
+.fl-stat b { display: block; font: 700 34px/1.05 var(--body); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.fl-stat span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.4; color: var(--soft); }
+.fl-stat.is-on { border-color: #338ced; }
+.fl-stat.is-on b { color: #6fb0f5; }
+.fl-stat.is-miss { border-color: var(--changed); }
+.fl-stat.is-miss b { color: var(--changed); }
+.fl-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 30px; align-items: start; }
+.fl figure { margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.fl figcaption { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.fl svg { display: block; width: 100%; height: auto; max-width: 640px; }
+.fl-week .tablewrap { overflow-x: auto; }
+.strip .rt { stroke: #8a8a8a; stroke-width: 2; }
+.strip .rt.lost { stroke-dasharray: 3 6; stroke: #5d5d5d; }
+.strip .end { fill: #000; stroke: var(--text); stroke-width: 2; }
+.strip .city { fill: var(--text); font: 600 13px var(--body); }
+.strip .note { fill: var(--faint); font: 11px var(--mono); }
+.strip .pl { fill: #9887ef; stroke: #000; stroke-width: 1; }
+.strip .pl.parked { fill: #338ced; }
+.strip .call { fill: #cfc6ff; font: 500 11px var(--mono); }
+.board .grid { stroke: var(--rule); stroke-width: 1; }
+.board .tick { fill: var(--faint); font: 11px var(--mono); }
+.board .rlabel { fill: var(--text); font: 600 13px var(--mono); }
+.board .rsub { fill: var(--faint); font: 11px var(--mono); }
+.board .slot { fill: none; stroke: #6b6b6b; stroke-width: 1.2; stroke-dasharray: 3 3; }
+.board .slot.is-missing { stroke: var(--changed); stroke-dasharray: none; }
+.board .stay { fill: #338ced; }
+.board .stay.open { fill: #6fb0f5; }
+.board .flag { fill: var(--changed); font: 600 11px var(--mono); text-transform: uppercase; }
+.board .now { stroke: var(--text); stroke-width: 1.5; }
+.key { display: inline-block; width: 22px; height: 10px; border-radius: 3px; }
+.key.slot { border: 1.2px dashed #6b6b6b; }
+.key.stay { background: #338ced; }
+.key.now { width: 2px; height: 14px; background: var(--text); border-radius: 0; margin: 0 4px; }
+.wk { border-collapse: collapse; width: 100%; min-width: 520px; }
+.wk th { font: 500 11.5px var(--mono); color: var(--faint); padding: 4px 6px; text-align: center; white-space: nowrap; }
+.wk tbody th { text-align: left; color: var(--text); font-weight: 600; }
+.wk tbody th span { color: var(--faint); font-weight: 400; }
+.wk tbody th, .wk thead th:first-child { position: sticky; left: 0; background: #0c0c0e; z-index: 1; }
+.wk td { text-align: center; padding: 5px 4px; border-top: 1px solid var(--rule); }
+.wk td small { display: block; font: 10.5px var(--mono); color: var(--faint); margin-top: 2px; }
+.cell { display: inline-block; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box; vertical-align: middle; }
+.cell.is-seen { background: #338ced; }
+.cell.is-miss { border: 2px solid var(--changed); }
+.cell.is-due { border: 1.5px dashed var(--soft); }
+.cell.is-none { width: 10px; height: 2px; border-radius: 1px; background: #555; }
+@media (max-width: 900px) { .fl-grid { grid-template-columns: minmax(0, 1fr); } .fl-top { grid-template-columns: minmax(0, 1fr); } .fl-stat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; } .fl-stat span { margin: 0; } }
+
 /* Warning signs: one small tile each. A tile opens to the full width for its detail. */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; align-items: start; }
 .sign { border: 1px solid var(--edge); border-radius: 14px; background: rgba(255, 255, 255, .03); min-width: 0; }

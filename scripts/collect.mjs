@@ -963,11 +963,28 @@ function collectCubaFlights(planes) {
     const watched = [at, at + 3600e3].every((x) => (kept.hours[new Date(x).toISOString().slice(0, 13)] || 0) >= 6);
     return { call, airline: v.airline, usual, days: v.days.size, of: fullDays.length, seen: seen ? seen.at : null, status: seen || inAir ? 'seen' : nowMinute <= usual + 90 ? 'due' : watched ? 'missing' : 'unwatched' };
   }).sort((x, y) => x.usual - y.usual);
+  // For the page's board: each regular flight's usual return callsign and time out of view, today's
+  // return if it has been seen, and on which of the past days the flight appeared.
+  const returnOf = (f) => kept.flights.find((g) => g.dir === 'from' && g.hex && g.hex === f.hex && Date.parse(g.at) > Date.parse(f.at) && Date.parse(g.at) - Date.parse(f.at) < 5 * 3600e3) || null;
+  const gridDays = [...fullDays, havanaDay(now)];
+  for (const row of schedule) {
+    const past = kept.flights.filter((f) => f.call === row.call && f.dir === 'to' && f.airport === 'Havana');
+    const pairs = past.map((f) => [f, returnOf(f)]).filter(([, g]) => g);
+    const stays = pairs.map(([f, g]) => (Date.parse(g.at) - Date.parse(f.at)) / 60000).sort((x, y) => x - y);
+    row.stay = stays.length ? Math.round(stays[Math.floor(stays.length / 2)]) : 120;
+    const tally = {};
+    for (const [, g] of pairs) tally[g.call] = (tally[g.call] || 0) + 1;
+    row.ret = Object.entries(tally).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
+    const todays = past.find((f) => havanaDay(Date.parse(f.at)) === havanaDay(now));
+    const back = todays && returnOf(todays);
+    row.out = back ? { call: back.call, at: back.at } : null;
+    row.week = gridDays.map((d) => past.find((f) => havanaDay(Date.parse(f.at)) === d)?.at || null);
+  }
   // How many US airline aircraft are being followed now, and how low the lowest is: proof the watch is running.
   const followed = Object.values(kept.tracks).filter((t) => now - t.last < 10 * 60000);
   const watching = { n: followed.length, lowest: followed.length ? Math.min(...followed.map((t) => t.alt)) : null };
   return {
-    since: kept.since, archive: kept.archive || null, today: havanaDay(now), watching, active, ground, schedule, days,
+    since: kept.since, archive: kept.archive || null, today: havanaDay(now), watching, active, ground, schedule, gridDays, days,
     coverage24: Object.entries(kept.hours).filter(([k]) => now - Date.parse(`${k}:00:00Z`) < 24 * 3600e3).reduce((n, [, v]) => n + v, 0),
     flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 60).map(({ hex, ...f }) => f),
   };

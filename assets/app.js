@@ -451,7 +451,6 @@ function renderMarkets(r) {
 const CAUSE = { special: 'Special operations', space: 'Space launch', vip: 'VIP travel', other: 'Reason not routine', volume: 'traffic volume', weather: 'weather', routine: 'staffing or equipment' };
 const TFR_KIND = { vip: 'VIP travel', security: 'Security', special: 'Special', hazards: 'Hazard', 'uas public gathering': 'Drone ban at an event' };
 const SURGE_SERIES = [{ key: 'tanker', name: 'Tankers', color: '#338ced' }, { key: 'airlift', name: 'Transports', color: '#00a888' }, { key: 'watch', name: 'Surveillance', color: '#9887ef' }];
-const FLIGHT_SERIES = [{ key: 'havana', name: 'American Airlines to Havana', color: '#338ced' }, { key: 'american', name: 'American Airlines elsewhere in Cuba', color: '#00a888' }, { key: 'other', name: 'Other US airlines', color: '#9887ef' }];
 const RANKS = ['No warning', 'Take care', 'Avoid non-essential travel', 'Avoid all travel'];
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const cap = (text) => h('p', { class: 'cap' }, text);
@@ -503,58 +502,151 @@ function signAirspace(f, now) {
   return t;
 }
 
-function signFlights(cf, now) {
-  const t = { id: 'flights', label: 'American Airlines to Havana', state: 'unknown', big: 'Counting has just started', sub: 'American Airlines and other US airlines, into and out of Havana and other Cuban airports.', detail: [] };
+// ---------- US airliners in Havana: live route strip, today's board, the week ----------
+
+const sv = (tag, attrs, ...kids) => h(tag, { ns: 'svg', ...attrs }, ...kids);
+// Minute of the day in Havana, read from the same clock the page prints, so bars and labels always agree.
+const havanaMinute = (ts) => { const [hr, mi] = hhmm.format(new Date(ts)).split(':').map(Number); return hr * 60 + mi; };
+// The collector gives a flight's usual time as minutes after 05:00 UTC of the Havana day. This is that moment.
+const usualAt = (cf, minute) => Date.parse(`${cf.today}T05:00:00Z`) + minute * 60000;
+const PLANE = 'M21 12l-8-3V4.500c0-.800-.700-1.500-1.500-1.500S10 3.700 10 4.500V9l-8 3v2l8-1.500V17l-2 1.500V20l3.500-1 3.500 1v-1.500L13 17v-4.500l8 1.500z';
+
+// A strip from Miami to Havana with the flights in the air now. Receivers lose aircraft on the last stretch.
+function routeStrip(cf, live, W) {
+  const H = 96;
+  const x0 = 34;
+  const x1 = W - 78;
+  const LOST = 24.2; // about where receivers lose them
+  const X = (lat) => x0 + (x1 - x0) * Math.min(1, Math.max(0, (25.79 - lat) / (25.79 - 22.99)));
+  const inCalls = new Set((cf.schedule || []).map((r) => r.call));
+  const outCalls = new Set((cf.schedule || []).map((r) => r.ret).filter(Boolean));
+  for (const x of cf.active || []) (x.dir === 'to' ? inCalls : outCalls).add(x.call);
+  const flying = (live || []).filter((c) => (inCalls.has(c.call) || outCalls.has(c.call)) && c.lat > 23.2 && c.lat < 25.9 && c.lon > -83.8 && c.lon < -79.9);
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'strip', role: 'img', 'aria-label': 'Flights between Miami and Havana now' });
+  svg.append(
+    sv('line', { class: 'rt', x1: x0, x2: X(LOST), y1: 48, y2: 48 }),
+    sv('line', { class: 'rt lost', x1: X(LOST), x2: x1, y1: 48, y2: 48 }),
+    sv('circle', { class: 'end', cx: x0, cy: 48, r: 5 }), sv('text', { class: 'city', x: x0, y: 80, 'text-anchor': 'middle' }, 'Miami'),
+    sv('circle', { class: 'end', cx: x1, cy: 48, r: 5 }), sv('text', { class: 'city', x: x1, y: 80, 'text-anchor': 'middle' }, 'Havana'),
+    sv('text', { class: 'note', x: (X(LOST) + x1) / 2, y: 64, 'text-anchor': 'middle' }, 'out of view'),
+  );
+  for (const c of flying) {
+    const inbound = inCalls.has(c.call);
+    const x = X(c.lat);
+    const y = inbound ? 30 : 66;
+    svg.append(
+      sv('path', { class: 'pl', d: PLANE, transform: `translate(${x - 12} ${y - 12}) rotate(${inbound ? 90 : -90} 12 12)` }),
+      sv('text', { class: 'call', x, y: inbound ? 16 : 92, 'text-anchor': 'middle' }, c.call),
+    );
+  }
+  (cf.ground || []).forEach((g, i) => {
+    svg.append(sv('path', { class: 'pl parked', d: PLANE, transform: `translate(${x1 + 12 + i * 22} ${36})` }));
+  });
+  return { svg, flying };
+}
+
+// Today's regular flights on a clock: the usual slot as an outline, what was seen as a filled bar.
+function dayBoard(cf, now, W) {
+  const rows = cf.schedule || [];
+  const narrow = W < 480;
+  const left = narrow ? 64 : 132;
+  const right = 12;
+  const rowH = 26;
+  const H = 26 + rows.length * rowH + 6;
+  const t0 = 300; // 05:00
+  const t1 = 1260; // 21:00
+  const X = (minute) => left + (W - left - right) * Math.min(1, Math.max(0, (minute - t0) / (t1 - t0)));
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'board', role: 'img', 'aria-label': "Today's regular flights to Havana" });
+  for (let hr = 6; hr <= 20; hr += narrow ? 4 : 2) {
+    svg.append(sv('line', { class: 'grid', x1: X(hr * 60), x2: X(hr * 60), y1: 18, y2: H - 4 }), sv('text', { class: 'tick', x: X(hr * 60), y: 12, 'text-anchor': 'middle' }, `${String(hr).padStart(2, '0')}:00`));
+  }
+  rows.forEach((r, i) => {
+    const y = 26 + i * rowH;
+    svg.append(sv('text', { class: 'rlabel', x: 0, y: y + 14 }, r.call), sv('text', { class: 'rsub', x: 62, y: y + 14 }, r.ret && !narrow ? `then ${r.ret}` : ''));
+    // the usual slot
+    const u = havanaMinute(usualAt(cf, r.usual));
+    svg.append(sv('rect', { class: `slot is-${r.status}`, x: X(u), y: y + 3, width: Math.max(4, X(u + r.stay) - X(u)), height: 14, rx: 4 }));
+    if (r.seen) {
+      const a = havanaMinute(Date.parse(r.seen));
+      const b = r.out ? havanaMinute(Date.parse(r.out.at)) : Math.max(a + 4, Math.min(havanaMinute(now), a + 300));
+      svg.append(sv('rect', { class: `stay${r.out ? '' : ' open'}`, x: X(a), y: y + 3, width: Math.max(4, X(b) - X(a)), height: 14, rx: 4 }));
+    }
+    if (r.status === 'missing') svg.append(sv('text', { class: 'flag', x: X(u + r.stay) + 6, y: y + 14 }, 'missing'));
+  });
+  const nowMin = havanaMinute(now);
+  if (nowMin >= t0 && nowMin <= t1) svg.append(sv('line', { class: 'now', x1: X(nowMin), x2: X(nowMin), y1: 16, y2: H - 2 }), sv('text', { class: 'nowt', x: X(nowMin), y: H - 0.5, 'text-anchor': 'middle' }, ''));
+  return svg;
+}
+
+// Which regular flights appeared on each of the past days.
+function weekGrid(cf) {
+  const rows = cf.schedule || [];
+  const days = cf.gridDays || [];
+  const full = new Set((cf.days || []).filter((d) => d.runs >= 200).map((d) => d.d));
+  return h('table', { class: 'wk' },
+    h('thead', {}, h('tr', {}, h('th', {}, ''), days.map((d) => h('th', {}, d === cf.today ? 'Today' : dayMonth.format(new Date(`${d}T12:00:00Z`)))))),
+    h('tbody', {}, rows.map((r) => h('tr', {},
+      h('th', {}, r.call, h('span', {}, ` ${hhmm.format(new Date(usualAt(cf, r.usual)))}`)),
+      r.week.map((at, k) => {
+        const d = days[k];
+        const kind = at ? 'seen' : d === cf.today ? (r.status === 'missing' ? 'miss' : r.status === 'due' ? 'due' : 'none') : full.has(d) ? 'miss' : 'none';
+        const title = at ? `Passed out of view at ${hhmm.format(new Date(at))}` : kind === 'miss' ? 'Not seen' : kind === 'due' ? 'Still due' : 'Not watched at that hour';
+        return h('td', { title }, h('i', { class: `cell is-${kind}` }), at ? h('small', {}, hhmm.format(new Date(at))) : null);
+      }),
+    ))),
+  );
+}
+
+let flightsSig = '';
+function renderFlights() {
+  const cf = state.history?.cubaFlights;
+  const now = Date.now();
+  const live = state.aircraft?.list || [];
+  const body = $('#fl-body');
+  if (!cf?.schedule) {
+    body.replaceChildren(cap('Waiting for flight data.'));
+    return;
+  }
+  planes?.setWatched([...(cf.active || []).map((x) => x.call), ...(cf.schedule || []).flatMap((r) => [r.call, r.ret]).filter(Boolean)]);
   const r = cubaFlightsReading(cf, now);
-  if (!r) return t;
-  const inbound = r.inAir.filter((x) => x.dir === 'to');
-  const toHavana = inbound.find((x) => x.airport === 'Havana') || inbound[0];
-  t.state = r.stopped || r.missing.length >= 2 ? 'changed' : r.last || inbound.length ? 'normal' : 'counting';
+  // Drawings are sized to the space they get, so their text stays readable on a phone.
+  const W = Math.max(320, Math.min(640, innerWidth > 900 ? (body.clientWidth - 30) / 2 : body.clientWidth));
+  const strip = routeStrip(cf, live, W);
+  const sig = JSON.stringify([Math.round(W / 20),cf.ground, cf.schedule, cf.gridDays, strip.flying.map((c) => [c.call, Math.round(c.lat * 20)]), Math.floor(now / 300000)]);
+  if (sig === flightsSig) return;
+  flightsSig = sig;
   const ground = cf.ground || [];
-  const where = [...new Set(ground.map((g) => g.airport))];
-  t.big = ground.length
-    ? `${plural(ground.length, 'US airliner')} on the ground in ${where.length === 1 ? where[0] : 'Cuba'} now`
-    : toHavana
-    ? `${toHavana.call} is heading to ${toHavana.airport} now`
-    : r.lastHavana ? `Last flight to Havana: ${r.lastHavana.call}, ${since(r.lastHavana.at)}`
-      : r.last ? `Last US airline flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`;
-  const w = cf.watching;
-  const unwatched = (cf.schedule || []).some((x) => x.status === 'unwatched');
-  t.sub = [
-    ground.length ? `${ground.map((g) => `${g.call} at ${g.airport} since ${hhmm.format(new Date(g.since))}`).join(', ')}.` : 'None on the ground in Cuba now, as far as the data shows.',
-    r.missing.length ? `Missing today: ${r.missing.map((x) => x.call).join(', ')}.` : '',
-    r.usualHavana != null ? `Today: ${r.today.havana || 0} of the usual ${r.usualHavana} to Havana so far${unwatched ? ', but the watch only began partway through today' : ''}.` : `Today: ${r.today.havana || 0} to Havana so far.`,
-  ].filter(Boolean).join(' ');
-  const box = h('div', { class: 'chart' });
-  const days = cf.days.map((d) => ({ d: d.d, havana: d.havana || 0, american: d.american - (d.havana || 0), other: d.other }));
-  const range = cf.archive ? `${dayMonth.format(new Date(`${cf.archive.from}T12:00:00Z`))} to ${dayMonth.format(new Date(`${cf.archive.to}T12:00:00Z`))}` : '';
-  t.detail = [
-    cap('An attack is unlikely while American airliners and their crews are on the ground in Cuba. American Airlines flies Miami to Havana about six times a day. If those flights stop coming, that is worth noticing.'),
-    h('h4', {}, 'On the ground in Cuba now'),
-    ground.length
-      ? h('ul', { class: 'rows tight' }, ground.map((g) => h('li', {}, h('span', { class: 'sw', style: 'background:#338ced' }), h('div', {}, `${g.call} · ${g.airline} · ${g.airport}`), h('span', { class: 'when' }, `in since ${hhmm.format(new Date(g.since))}`))))
-      : cap('No US airline aircraft, as far as the data shows.'),
-    cap('Nothing is seen on the ground itself. An aircraft counts as on the ground from when it passes out of view heading in until the same aircraft is seen coming back out, for up to five hours. They normally turn round in one to two hours, and none stays overnight.'),
-    h('h4', {}, "Today's regular flights to Havana"),
-    (cf.schedule || []).length
-      ? h('ul', { class: 'rows tight' }, cf.schedule.map((x) => h('li', {},
-          h('span', { class: `tagc${x.status === 'missing' ? ' is-special' : ''}` }, { seen: 'Seen', missing: 'Missing', due: 'Due', unwatched: 'Not watched' }[x.status]),
-          h('div', {}, `${x.call} · ${x.airline}`),
-          h('span', { class: 'when' }, x.seen ? `passed at ${hhmm.format(new Date(x.seen))}` : `usually ${String(Math.floor(x.usual / 60)).padStart(2, '0')}:${String(x.usual % 60).padStart(2, '0')}`),
-        )))
-      : cap('A timetable needs three full days of counting.'),
-    (cf.schedule || []).length ? cap('The timetable is learned from the past week: a flight number seen heading to Havana on most days, with its usual time in Havana time. A flight counts as missing once it is 90 minutes late. "Not watched" means this site was not yet counting at that hour. Two missing in a day sets Airspace to Changed.') : null,
-    h('h4', {}, 'Flights seen in the past two days'),
-    cf.flights.length
-      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 16).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? 'In' : 'Out'), h('div', {}, `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
-      : cap('None yet. A flight is listed about half an hour after it passes out of view.'),
-    h('h4', {}, 'US airline flights into Cuba, by day'),
-    box,
-    h('ul', { class: 'legend' }, FLIGHT_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
-    cap(`${range ? `Days from ${range} were read from the adsb.lol archive of aircraft tracks. ` : ''}This site has counted for itself since ${clock.format(new Date(cf.since))} Havana time. Airline routes are not published for free, so a flight is recognised by its path: receivers lose Havana flights about 80 nautical miles north of the city, so times are when a flight passed out of view or came back into it, about 20 minutes from landing or take-off. A day's count can be off by one or two.`),
-  ];
-  t.after = () => barChart(box, days, FLIGHT_SERIES, { height: 120, slots: 21, unit: 'flights in', label: 'US airline flights into Cuba per day' });
-  return t;
+  const next = (cf.schedule || []).filter((x) => x.status === 'due').sort((x, y) => x.usual - y.usual)[0] || (cf.schedule || [])[0];
+  const nextIn = next ? ((Math.round((usualAt(cf, next.usual) - now) / 60000) % 1440) + 1440) % 1440 : null;
+  const seenToday = (cf.schedule || []).filter((x) => x.status === 'seen').length;
+  const unwatched = (cf.schedule || []).filter((x) => x.status === 'unwatched').length;
+  body.replaceChildren(
+    h('div', { class: 'fl-top' },
+      h('div', { class: `fl-stat${ground.length ? ' is-on' : ''}` },
+        h('b', {}, String(ground.length)),
+        h('span', {}, ground.length ? `on the ground in Cuba now: ${ground.map((g) => `${g.call} since ${hhmm.format(new Date(g.since))}`).join(', ')}` : 'US airliners on the ground in Cuba now, as far as the data shows'),
+      ),
+      h('div', { class: 'fl-stat' },
+        h('b', {}, `${seenToday}/${(cf.schedule || []).length}`),
+        h('span', {}, `regular flights seen today${unwatched ? `. ${unwatched} came before this site was watching` : ''}`),
+      ),
+      h('div', { class: `fl-stat${r.missing.length ? ' is-miss' : ''}` },
+        h('b', {}, r.missing.length ? String(r.missing.length) : next ? hhmm.format(new Date(usualAt(cf, next.usual))) : '-'),
+        h('span', {}, r.missing.length ? `missing today: ${r.missing.map((x) => x.call).join(', ')}` : next ? `next expected: ${next.call}, in ${nextIn >= 60 ? `${Math.floor(nextIn / 60)} h ${nextIn % 60} min` : `${nextIn} min`}` : 'no timetable yet'),
+      ),
+    ),
+    h('div', { class: 'fl-grid' },
+      h('figure', {}, h('figcaption', {}, 'In the air now'), strip.svg,
+        cap(strip.flying.length ? 'Top lane flies to Havana, bottom lane back to Miami. Aircraft parked at the right are counted as on the ground.' : 'No Havana flight in view right now. Receivers lose aircraft on the dashed stretch, about 80 nautical miles north of Havana.')),
+      h('figure', {}, h('figcaption', {}, `Today in Havana time, ${dayMonth.format(new Date(`${cf.today}T12:00:00Z`))}`), dayBoard(cf, now, W),
+        h('ul', { class: 'legend' }, h('li', {}, h('span', { class: 'key slot' }), 'usual time out of view'), h('li', {}, h('span', { class: 'key stay' }), 'seen today'), h('li', {}, h('span', { class: 'key now' }), 'now'))),
+    ),
+    h('figure', { class: 'fl-week' }, h('figcaption', {}, 'The past week'), h('div', { class: 'tablewrap' }, weekGrid(cf)),
+      h('ul', { class: 'legend' }, h('li', {}, h('i', { class: 'cell is-seen' }), 'seen'), h('li', {}, h('i', { class: 'cell is-miss' }), 'not seen'), h('li', {}, h('i', { class: 'cell is-due' }), 'still due'), h('li', {}, h('i', { class: 'cell is-none' }), 'not watched'))),
+    cap(`Each flight goes out of view about 80 nautical miles north of Havana and the same aircraft comes back into view about two hours later under the return number. Times are when it passed out of view, about 20 minutes before landing. ${cf.archive ? `Days from ${dayMonth.format(new Date(`${cf.archive.from}T12:00:00Z`))} to ${dayMonth.format(new Date(`${cf.archive.to}T12:00:00Z`))} were read from the adsb.lol archive of aircraft tracks. ` : ''}This site has counted for itself since ${clock.format(new Date(cf.since))}. Two regular flights missing in a day sets Airspace to Changed.`),
+  );
+  const wrap = body.querySelector('.fl-week .tablewrap');
+  if (wrap) wrap.scrollLeft = wrap.scrollWidth;
 }
 
 function signTankers(surge) {
@@ -635,8 +727,7 @@ function renderSigns() {
   if (sig === signsSig) return;
   signsSig = sig;
   const now = Date.now();
-  planes?.setWatched((cf?.active || []).map((x) => x.call));
-  const tiles = [signAirspace(sg.faa, now), signFlights(cf, now), signTankers(surge), signAdvice(sg), signFleet(sg.fleet, now)];
+  const tiles = [signAirspace(sg.faa, now), signTankers(surge), signAdvice(sg), signFleet(sg.fleet, now)];
   $('#sign-tiles').replaceChildren(
     ...tiles.map((t) => {
       const d = h('details', { class: `sign is-${t.state}`, id: `sign-${t.id}` },
@@ -798,7 +889,7 @@ function draw({ lists = true } = {}) {
     $('#why-list').replaceChildren(h('li', {}, h('span', {}, 'The page hit an error reading its data. Reload to try again.')));
     return;
   }
-  for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets(r), () => lists && renderSigns()]) {
+  for (const step of [() => renderStatus(r), () => renderIndicators(r), renderForces, () => lists && renderTimeline(r), () => lists && renderMarkets(r), () => lists && renderSigns(), renderFlights]) {
     try {
       step();
     } catch (e) {
