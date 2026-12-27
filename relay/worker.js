@@ -44,12 +44,12 @@ const json = (body, maxAge = 0, status = 200) =>
 // their posts were often missed.
 async function askAnalysts(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
-  const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  const from_date = new Date(Date.now() - 3 * 864e5).toISOString().slice(0, 10);
   const prompt =
-    `Search X for the posts written in the last 48 hours by these accounts: ${X_ANALYSTS.map((x) => '@' + x).join(', ')}. ` +
-    'Keep the ones about Cuba: the United States and Cuba, military activity around Cuba, or events inside Cuba. ' +
-    'Only posts the account wrote itself: original posts, threads and quote posts with its own comment. Leave out plain reposts of other accounts and replies. ' +
-    `For each account give its 3 most recent such posts, newest first. Each post has this shape: ${post}\n` +
+    `Search the timelines of these X accounts: ${X_ANALYSTS.map((x) => '@' + x).join(', ')}. ` +
+    'For each account, give its 3 most recent posts from the last 72 hours that it wrote itself: original posts, threads and quote posts with its own comment. ' +
+    'Prefer posts about Cuba (the United States and Cuba, military activity around Cuba, events inside Cuba), and fill up with its other recent posts only if it has fewer than 3 about Cuba. ' +
+    `Leave out plain reposts of other accounts. Newest first. Each post has this shape: ${post}\n` +
     'Return ONLY a JSON object {"analysts": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
   const models = env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))];
   let err = 'no model tried';
@@ -71,7 +71,8 @@ async function askAnalysts(env, lastModel) {
       const m = text.match(/\{[\s\S]*\}/);
       if (!m) throw new Error('Grok did not return the analysts');
       const mine = (p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text);
-      return { analysts: posts(JSON.parse(m[0]).analysts, 12).filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 6), usage: j.usage || null };
+      const all = posts(JSON.parse(m[0]).analysts, 12);
+      return { analysts: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 6), seen: all.length, usage: j.usage || null };
     }
   }
   throw new Error(err);
@@ -86,7 +87,8 @@ async function askAnalysts(env, lastModel) {
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
-const X_VERSION = 6;
+const X_VERSION = 7;
+// (The analysts' store uses the same version number.)
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
 const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
@@ -346,7 +348,11 @@ export class Hub {
       await this.storage.put('planes', this.planes);
       return json({ ok: true, count: this.planes.ac.length });
     }
-    if (url.pathname === '/x') return json(await this.xPosts(fromSite(request, this.env)), 60);
+    if (url.pathname === '/x') {
+      const site = fromSite(request, this.env);
+      const [x, a] = await Promise.all([this.xPosts(site), this.analystPosts(site)]);
+      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '' }, 60);
+    }
     if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
     if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
     if (url.pathname === '/health') {
@@ -354,6 +360,38 @@ export class Hub {
       return json({ timer: this.env.GH_TOKEN && this.env.GH_REPO ? 'on' : 'off', collectStarted: t.collect || null, collectAnswer: t.collectAnswer ?? null, collectNote: t.collectNote || '', liveStarted: t.live || null, liveAnswer: t.liveAnswer ?? null, lastTick: t.tick || null });
     }
     return new Response('Use /cuba, /wanted, /x, /brief or /health', { status: 404 });
+  }
+
+  // The analysts' own posts, refreshed hourly while someone has the page open. This search is small and
+  // cheap, so it has its own daily allowance and does not use up the main one.
+  async analystPosts(mayRefresh) {
+    const env = this.env;
+    const ttl = setting(env.X_TTL_MIN, 60) * 60000;
+    const dailyMax = setting(env.ANALYST_DAILY_MAX, 14);
+    const cached = (await this.storage.get('xa')) || { at: 0, analysts: [] };
+    const now = Date.now();
+    if ((now - cached.at < ttl && cached.v === X_VERSION) || !mayRefresh || !env.XAI_API_KEY || dailyMax <= 0) return cached;
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = cached.day === day ? cached.count || 0 : 0;
+    const total = (await this.storage.get('xTotal')) || 0;
+    if (count >= dailyMax || total >= setting(env.X_TOTAL_MAX, 45)) return cached;
+    this.pendingA ||= (async () => {
+      const taken = { ...cached, v: X_VERSION, at: now, day, count: count + 1, error: '' };
+      await this.storage.put('xa', taken);
+      try {
+        const got = await askAnalysts(env, null);
+        // Posts found earlier stay for three days, so one empty answer does not blank the row.
+        const byUrl = new Map([...(cached.analysts || []), ...got.analysts].filter((p) => now - Date.parse(p.ts) < 72 * 3600e3 && !/^RT @/i.test(p.text)).map((p) => [p.url, p]));
+        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, analysts: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 8) };
+        await this.storage.put('xa', fresh);
+        return fresh;
+      } catch (e) {
+        const failed = { ...taken, error: String(e.message || e).slice(0, 160) };
+        await this.storage.put('xa', failed);
+        return failed;
+      }
+    })().finally(() => { this.pendingA = null; });
+    return this.pendingA;
   }
 
   async xPosts(mayRefresh) {
@@ -378,14 +416,12 @@ export class Hub {
       await this.storage.put('x', taken);
       await this.storage.put('xTotal', total + 1);
       try {
-        // Two searches at once: the main one, and the analysts' accounts. If the second fails, the first still counts.
-        const [main, side] = await Promise.all([askGrok(env, cached.model), askAnalysts(env, cached.model).catch((e) => ({ analysts: [], analystError: String(e.message || e).slice(0, 120) }))]);
-        const fresh = { ...main, analysts: side.analysts, analystError: side.analystError || '', analystUsage: side.usage || null, v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
+        const fresh = { ...(await askGrok(env, cached.model)), v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
         fresh.ships = mergeShipReports(cached.ships, fresh.ships, now);
         // The search sometimes comes back with nothing for a section that had posts an hour ago. Those
         // posts are kept while they are still inside the section's own time window.
-        for (const [key, hours] of [['outlets', 24], ['officials', 24], ['viral', 10], ['analysts', 48]]) {
-          if (!fresh[key].length) fresh[key] = (cached[key] || []).filter((p) => now - Date.parse(p.ts) < hours * 3600e3 && !(key === 'analysts' && /^RT @/i.test(p.text)));
+        for (const [key, hours] of [['outlets', 24], ['officials', 24], ['viral', 10]]) {
+          if (!fresh[key].length) fresh[key] = (cached[key] || []).filter((p) => now - Date.parse(p.ts) < hours * 3600e3);
         }
         await this.storage.put('x', fresh);
         return fresh;
