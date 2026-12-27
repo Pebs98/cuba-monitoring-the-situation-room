@@ -6,7 +6,7 @@ import { PHONE } from './phone.js';
 import { lineChart, barChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
-import { assess, chartedMarkets, cubaFlightsReading, dateOf, faaPlace, faaReading, fleetNear, flightName, homeBase, LEVELS, pct, tankerSurge } from './watch.js';
+import { assess, chartedMarkets, cubaFlightsReading, dateOf, faaPlace, fleetNear, flightName, homeBase, LEVELS, pct, tankerSurge } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
 import { SITES, SITE_KINDS } from './sites.js';
 import { PHOTOS } from './photos.js';
@@ -75,7 +75,7 @@ function reasonFor(i) {
   if (i.id === 'market') return { text: i.line.replace(/\.$/, ''), url: i.market?.url };
   const e = i.evidence?.[0] && asEvent(i.evidence[0]);
   if (e) return { text: e.title, url: e.url, when: e.ts };
-  return { text: i.line, url: null };
+  return { text: (i.first || i.line).replace(/\.$/, ''), url: null };
 }
 
 function renderStatus(r) {
@@ -810,7 +810,7 @@ const PLANE = 'M21 12l-8-3V4.500c0-.800-.700-1.500-1.500-1.500S10 3.700 10 4.500
 // What the flight data says right now, in the terms the page prints.
 function flightFacts(cf, now) {
   const rows = cf.schedule || [];
-  const r = cubaFlightsReading(cf, now);
+  const r = cubaFlightsReading(cf, now) || { missing: [], stopped: false, usual: null };
   const count = (status) => rows.filter((x) => x.status === status).length;
   const next = rows.filter((x) => x.status === 'due').sort((x, y) => x.usual - y.usual)[0] || [...rows].sort((x, y) => x.usual - y.usual)[0] || null;
   const days = cf.gridDays || [];

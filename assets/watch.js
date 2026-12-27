@@ -199,12 +199,14 @@ function baseline(history, key, now) {
 // ---------- the six warning signs that decide the level ----------
 // Each returns { id, name, state: 'normal' | 'changed' | 'alarm' | 'unknown', head, line, notes[], evidence[] }.
 // head is a few words for a tile. line is one or two sentences, the first naming what set the state.
+// first is the opening sentence of line, used as the reason at the top of the page when no report stands behind it.
 // sub is the one sentence shown on the closed tile, and rest the sentences of line it leaves out.
 // fresh is true while there is no usual day to compare with yet: the page then shows a state of
 // 'normal' as "Too new to judge". It does not enter the level.
 function say(out, sentences, sub) {
   const said = sentences.filter(Boolean);
   out.line = said.join(' ');
+  out.first = said[0] || '';
   out.sub = sub || '';
   out.rest = said.filter((x) => x !== out.sub);
   return out;
