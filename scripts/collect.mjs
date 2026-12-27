@@ -442,6 +442,9 @@ const SIGNALS = {
   async faa() {
     const stateFile = path.join(STATE, 'faa.json');
     const kept = readJson(stateFile, { details: {}, kicz: null });
+    // Advisories already read are kept with their wording. Raising this number makes every one be read again.
+    const WORDING = 3;
+    if (kept.v !== WORDING) Object.assign(kept, { v: WORDING, details: {} });
     const out = { advisories: [], counts: {}, tfrs: [], kicz: { total: 0, cuba: [], nearby: [] }, parts: {} };
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
     // The FAA writes in capitals and in codes. This puts its text in sentence case and swaps the codes
