@@ -828,73 +828,147 @@ function collectSurge(planes) {
 // ---------- US airline flights into and out of Cuba ----------
 // An attack is unlikely while American airliners and crews are on the ground in Cuba, so a day when
 // they stop coming is worth noticing. No free source gives airline routes, so a flight is recognised
-// by what it does: a US airline callsign that comes down below 24,000 ft within 75 nautical miles of
-// a Cuban airport is landing there or has just left. Flights crossing Cuba on the way elsewhere stay
-// far higher. Each aircraft is followed from run to run and judged once it has not been seen for 25 minutes.
+// by what it does, under two rules that were checked against the adsb.lol archive of full tracks:
+//   1. A US airline aircraft seen below 24,000 ft within 75 nautical miles of a Cuban airport is
+//      landing there or has just left. This catches Santa Clara, Holguín and the other airports
+//      where receivers can see low aircraft.
+//   2. The Havana corridor. Receivers lose Miami to Havana flights about 80 nautical miles north of
+//      Havana, still at 18,000 to 28,000 ft. So a flight that stays at or below 28,500 ft, is never
+//      seen south of 23.3 degrees north, and comes within 115 nautical miles of Havana is a Havana
+//      flight. Flights crossing Cuba on the way elsewhere fly higher and are seen further south.
+// Each aircraft is followed from run to run and judged once it has not been seen for 25 minutes.
 const US_AIRLINES = { AAL: 'American Airlines', ENY: 'American Airlines', DAL: 'Delta', UAL: 'United', SWA: 'Southwest', JBU: 'JetBlue', GXA: 'Global Crossing', WAL: 'World Atlantic', SWQ: 'iAero' };
 const CUBA_AIRPORTS = [['Havana', 22.989, -82.409], ['Varadero', 23.034, -81.435], ['Santa Clara', 22.492, -79.943], ['Cienfuegos', 22.15, -80.414], ['Camagüey', 21.42, -77.848], ['Holguín', 20.785, -76.315], ['Santiago de Cuba', 19.975, -75.836], ['Cayo Coco', 22.461, -78.328]];
 const nearestCubaAirport = (lat, lon) => CUBA_AIRPORTS.map(([name, la, lo]) => ({ name, nm: distNm(lat, lon, la, lo) })).sort((x, y) => x.nm - y.nm)[0];
+
+// t: what is remembered of one aircraft's track. Returns { dir, airport, at } or null.
+function judgeCubaFlight(t) {
+  if (t.lowAlt == null) return null;
+  const ap = nearestCubaAirport(t.lowLat, t.lowLon);
+  if (t.lowAlt < 24000 && ap.nm <= 75) {
+    // Arrivals are first seen high and far and last seen low and near. Departures are the reverse.
+    const to = t.lowAt - t.first > t.last - t.lowAt;
+    return { dir: to ? 'to' : 'from', airport: ap.name, at: to ? t.last : t.first };
+  }
+  if (t.hiAlt <= 28500 && t.lowAlt >= 12000 && t.southLat >= 23.3 && t.minLon >= -83.6 && t.maxLon <= -80.8 && t.closest <= 115) {
+    const to = Math.abs(t.lat - t.lat0) >= 0.1 ? t.lat < t.lat0 : t.track >= 135 && t.track <= 315;
+    return { dir: to ? 'to' : 'from', airport: t.southLon <= -81.8 ? 'Havana' : nearestCubaAirport(t.southLat, t.southLon).name, at: to ? t.last : t.first };
+  }
+  return null;
+}
 
 function collectCubaFlights(planes) {
   const file = path.join(STATE, 'cuba-flights.json');
   const kept = readJson(file, { since: null, tracks: {}, flights: [], runs: {} });
   const fresh = planes.generatedAt && Date.parse(planes.generatedAt) > now - 5 * 60000;
   const havanaDay = (t) => new Date(t - 5 * 3600e3).toISOString().slice(0, 10);
-  // A track counts once its lowest point is low enough and close enough to a Cuban airport.
-  const judge = (t) => {
-    if (t.lowAlt == null || t.lowAlt >= 24000) return null;
-    const ap = nearestCubaAirport(t.lowLat, t.lowLon);
-    if (ap.nm > 75) return null;
-    // Arrivals are first seen high and far and last seen low and near. Departures are the reverse.
-    const dir = t.lowAt - t.first > t.last - t.lowAt ? 'to' : t.n === 1 ? (t.rate < 0 ? 'to' : 'from') : 'from';
-    return { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], type: t.type, dir, airport: ap.name, at: new Date(dir === 'to' ? t.last : t.first).toISOString(), low: t.lowAlt };
-  };
+  const same = (f, g) => f.dir === g.dir && Math.abs(Date.parse(f.at) - Date.parse(g.at)) < 40 * 60000 && (f.call === g.call || (f.hex && f.hex === g.hex));
+
+  // Readings per hour (UTC), so that a quiet spell is only called quiet when the watch was running through it.
+  kept.hours ||= {};
+  // Earlier days, read from the adsb.lol archive of full tracks by the same two rules, are merged in once.
+  const seed = readJson(path.join(ROOT, 'seed', 'cuba-flights.json'), null);
+  if (seed && kept.seed !== seed.version) {
+    for (const f of seed.flights) if (!kept.flights.some((g) => same(f, g))) kept.flights.push(f);
+    for (const d of seed.days) kept.runs[d] = Math.max(kept.runs[d] || 0, 288); // a day read from the archive is a full day
+    for (const d of seed.utcDays || []) for (let hr = 0; hr < 24; hr++) kept.hours[`${d}T${String(hr).padStart(2, '0')}`] = 12;
+    kept.seed = seed.version;
+    kept.archive = { from: seed.days[0], to: seed.days[seed.days.length - 1] };
+  }
+
   if (fresh) {
     kept.since ||= new Date(now).toISOString();
     kept.runs[havanaDay(now)] = (kept.runs[havanaDay(now)] || 0) + 1;
+    const hourKey = new Date(now).toISOString().slice(0, 13);
+    kept.hours[hourKey] = (kept.hours[hourKey] || 0) + 1;
+    for (const k of Object.keys(kept.hours)) if (now - Date.parse(`${k}:00:00Z`) > 80 * 3600e3) delete kept.hours[k];
     for (const a of planes.ac) {
       const call = a.flight;
       if (!US_AIRLINES[call.slice(0, 3)] || !/^[A-Z]{3}\d/.test(call)) continue;
       const alt = a.alt_baro === 'ground' ? 0 : Number(a.alt_baro);
       if (!Number.isFinite(alt)) continue;
       let t = kept.tracks[call];
-      if (!t) t = kept.tracks[call] = { call, type: a.t, first: now, n: 0, lowAlt: null };
+      if (!t) t = kept.tracks[call] = { call, hex: a.hex, type: a.t, first: now, n: 0, lat0: a.lat, lowAlt: null, hiAlt: alt, southLat: a.lat, southLon: a.lon, minLon: a.lon, maxLon: a.lon, closest: 9999 };
       t.last = now;
       t.n++;
       t.lat = a.lat;
       t.lon = a.lon;
       t.alt = alt;
-      t.track = a.track;
+      t.track = Number(a.track) || 0;
       t.rate = t.prevAlt != null ? alt - t.prevAlt : 0;
       t.prevAlt = alt;
+      t.hiAlt = Math.max(t.hiAlt, alt);
+      t.minLon = Math.min(t.minLon, a.lon);
+      t.maxLon = Math.max(t.maxLon, a.lon);
+      t.closest = Math.min(t.closest, distNm(a.lat, a.lon, 22.989, -82.409));
+      if (a.lat < t.southLat) Object.assign(t, { southLat: a.lat, southLon: a.lon });
       if (t.lowAlt == null || alt < t.lowAlt) Object.assign(t, { lowAlt: alt, lowLat: a.lat, lowLon: a.lon, lowAt: now });
     }
     for (const [call, t] of Object.entries(kept.tracks)) {
       if (now - t.last < 25 * 60000) continue;
-      const f = judge(t);
-      if (f) kept.flights.push(f);
+      const j = judgeCubaFlight(t);
+      const f = j && { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], type: t.type, hex: t.hex, dir: j.dir, airport: j.airport, at: new Date(j.at).toISOString(), low: t.lowAlt };
+      // An aircraft that changes callsign at the turn-round would otherwise be counted twice.
+      if (f && !kept.flights.some((g) => same(f, g))) kept.flights.push(f);
       delete kept.tracks[call];
     }
     kept.flights = kept.flights.filter((f) => now - Date.parse(f.at) < 45 * 864e5);
     for (const d of Object.keys(kept.runs)) if (now - Date.parse(d) > 46 * 864e5) delete kept.runs[d];
-    fs.writeFileSync(file, JSON.stringify(kept));
   }
-  // In the air now and already low near a Cuban airport, or coming down towards one.
-  const active = Object.values(kept.tracks).map((t) => {
-    const f = judge(t);
-    if (f) return { call: t.call, airline: f.airline, dir: f.dir, airport: f.airport, alt: t.alt };
-    const ap = nearestCubaAirport(t.lat, t.lon);
-    return t.alt < 28000 && t.rate < 0 && ap.nm < 140 ? { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], dir: 'to', airport: ap.name, alt: t.alt, guess: true } : null;
+  if (fresh || seed) fs.writeFileSync(file, JSON.stringify(kept));
+
+  // In the air now and already matching one of the two rules.
+  const active = Object.values(kept.tracks).filter((t) => now - t.last < 12 * 60000).map((t) => {
+    const j = judgeCubaFlight(t);
+    return j ? { call: t.call, airline: US_AIRLINES[t.call.slice(0, 3)], dir: j.dir, airport: j.airport, alt: t.alt } : null;
   }).filter(Boolean);
   const days = Object.keys(kept.runs).sort().map((d) => {
     const of = kept.flights.filter((f) => havanaDay(Date.parse(f.at)) === d);
     const american = (f) => f.airline === 'American Airlines';
-    return { d, runs: kept.runs[d], american: of.filter((f) => f.dir === 'to' && american(f)).length, other: of.filter((f) => f.dir === 'to' && !american(f)).length, out: of.filter((f) => f.dir === 'from').length };
+    return {
+      d, runs: kept.runs[d],
+      american: of.filter((f) => f.dir === 'to' && american(f)).length, other: of.filter((f) => f.dir === 'to' && !american(f)).length, out: of.filter((f) => f.dir === 'from').length,
+      havana: of.filter((f) => f.dir === 'to' && f.airport === 'Havana' && american(f)).length,
+    };
   });
+  // On the ground in Cuba now: a flight seen going in within the past five hours whose aircraft has not
+  // been seen coming back out. Aircraft turn round in an hour or two and none stays overnight, so an
+  // older arrival with no return seen is a return that was missed, not an aircraft still there.
+  const cameOut = (f) => kept.flights.some((g) => g.dir === 'from' && g.hex && g.hex === f.hex && Date.parse(g.at) > Date.parse(f.at))
+    || Object.values(kept.tracks).some((t) => t.hex && t.hex === f.hex && t.first > Date.parse(f.at) + 15 * 60000);
+  const ground = kept.flights.filter((f) => f.dir === 'to' && f.hex && now - Date.parse(f.at) < 5 * 3600e3 && !cameOut(f))
+    .map((f) => ({ call: f.call, airline: f.airline, airport: f.airport, since: f.at }));
+  // The usual timetable, learned from the past week: a Havana flight number seen on most full days,
+  // with the middle of the times it passed out of view. Today each one is seen, still due, or missing
+  // once it is 90 minutes late.
+  const minuteOfDay = (ts) => Math.round(((ts - 5 * 3600e3) % 864e5) / 60000);
+  const fullDays = Object.keys(kept.runs).filter((d) => d !== havanaDay(now) && kept.runs[d] >= 200).sort().slice(-7);
+  const byCall = new Map();
+  for (const f of kept.flights) {
+    if (f.dir !== 'to' || f.airport !== 'Havana' || !fullDays.includes(havanaDay(Date.parse(f.at)))) continue;
+    if (!byCall.has(f.call)) byCall.set(f.call, { airline: f.airline, days: new Set(), times: [] });
+    byCall.get(f.call).days.add(havanaDay(Date.parse(f.at)));
+    byCall.get(f.call).times.push(minuteOfDay(Date.parse(f.at)));
+  }
+  const nowMinute = minuteOfDay(now);
+  const schedule = fullDays.length < 3 ? [] : [...byCall].filter(([, v]) => v.days.size >= Math.max(3, Math.ceil(fullDays.length * 0.6))).map(([call, v]) => {
+    const times = [...v.times].sort((x, y) => x - y);
+    const usual = times[Math.floor(times.length / 2)];
+    const seen = kept.flights.find((f) => f.call === call && f.dir === 'to' && havanaDay(Date.parse(f.at)) === havanaDay(now));
+    const inAir = active.some((x) => x.call === call);
+    // A flight can only be called missing if the watch was running around its usual time.
+    const at = Date.parse(`${havanaDay(now)}T05:00:00Z`) + usual * 60000;
+    const watched = [at, at + 3600e3].every((x) => (kept.hours[new Date(x).toISOString().slice(0, 13)] || 0) >= 6);
+    return { call, airline: v.airline, usual, days: v.days.size, of: fullDays.length, seen: seen ? seen.at : null, status: seen || inAir ? 'seen' : nowMinute <= usual + 90 ? 'due' : watched ? 'missing' : 'unwatched' };
+  }).sort((x, y) => x.usual - y.usual);
   // How many US airline aircraft are being followed now, and how low the lowest is: proof the watch is running.
   const followed = Object.values(kept.tracks).filter((t) => now - t.last < 10 * 60000);
   const watching = { n: followed.length, lowest: followed.length ? Math.min(...followed.map((t) => t.alt)) : null };
-  return { since: kept.since, today: havanaDay(now), watching, active, days, flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 40) };
+  return {
+    since: kept.since, archive: kept.archive || null, today: havanaDay(now), watching, active, ground, schedule, days,
+    coverage24: Object.entries(kept.hours).filter(([k]) => now - Date.parse(`${k}:00:00Z`) < 24 * 3600e3).reduce((n, [, v]) => n + v, 0),
+    flights: kept.flights.filter((f) => now - Date.parse(f.at) < 48 * 3600e3).sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).slice(0, 60).map(({ hex, ...f }) => f),
+  };
 }
 
 // Only the last seven days are compared with (see baseline in watch.js), so only those are published.

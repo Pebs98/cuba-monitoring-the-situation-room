@@ -451,7 +451,7 @@ function renderMarkets(r) {
 const CAUSE = { special: 'Special operations', space: 'Space launch', vip: 'VIP travel', other: 'Reason not routine', volume: 'traffic volume', weather: 'weather', routine: 'staffing or equipment' };
 const TFR_KIND = { vip: 'VIP travel', security: 'Security', special: 'Special', hazards: 'Hazard', 'uas public gathering': 'Drone ban at an event' };
 const SURGE_SERIES = [{ key: 'tanker', name: 'Tankers', color: '#338ced' }, { key: 'airlift', name: 'Transports', color: '#00a888' }, { key: 'watch', name: 'Surveillance', color: '#9887ef' }];
-const FLIGHT_SERIES = [{ key: 'american', name: 'American Airlines', color: '#338ced' }, { key: 'other', name: 'Other US airlines', color: '#00a888' }];
+const FLIGHT_SERIES = [{ key: 'havana', name: 'American Airlines to Havana', color: '#338ced' }, { key: 'american', name: 'American Airlines elsewhere in Cuba', color: '#00a888' }, { key: 'other', name: 'Other US airlines', color: '#9887ef' }];
 const RANKS = ['No warning', 'Take care', 'Avoid non-essential travel', 'Avoid all travel'];
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Havana', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const cap = (text) => h('p', { class: 'cap' }, text);
@@ -504,33 +504,56 @@ function signAirspace(f, now) {
 }
 
 function signFlights(cf, now) {
-  const t = { id: 'flights', label: 'US airline flights to Cuba', state: 'unknown', big: 'Counting has just started', sub: 'American Airlines and other US airlines, into and out of Havana and other Cuban airports.', detail: [] };
+  const t = { id: 'flights', label: 'American Airlines to Havana', state: 'unknown', big: 'Counting has just started', sub: 'American Airlines and other US airlines, into and out of Havana and other Cuban airports.', detail: [] };
   const r = cubaFlightsReading(cf, now);
   if (!r) return t;
   const inbound = r.inAir.filter((x) => x.dir === 'to');
-  t.state = r.stopped ? 'changed' : r.last || inbound.length ? 'normal' : 'counting';
-  t.big = inbound.length
-    ? `${inbound[0].call} is heading into ${inbound[0].airport} now`
-    : r.last ? `Last flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`;
+  const toHavana = inbound.find((x) => x.airport === 'Havana') || inbound[0];
+  t.state = r.stopped || r.missing.length >= 2 ? 'changed' : r.last || inbound.length ? 'normal' : 'counting';
+  const ground = cf.ground || [];
+  const where = [...new Set(ground.map((g) => g.airport))];
+  t.big = ground.length
+    ? `${plural(ground.length, 'US airliner')} on the ground in ${where.length === 1 ? where[0] : 'Cuba'} now`
+    : toHavana
+    ? `${toHavana.call} is heading to ${toHavana.airport} now`
+    : r.lastHavana ? `Last flight to Havana: ${r.lastHavana.call}, ${since(r.lastHavana.at)}`
+      : r.last ? `Last US airline flight in: ${r.last.call} to ${r.last.airport}, ${since(r.last.at)}` : `None since counting began at ${hhmm.format(new Date(cf.since))} on ${dayMonth.format(new Date(cf.since))}`;
   const w = cf.watching;
-  const overhead = w?.n ? ` ${plural(w.n, 'US airline aircraft', 'US airline aircraft')} near Cuba right now${inbound.length ? '' : w.lowest >= 24000 ? ', all passing over at cruising height' : ''}.` : ' No US airline aircraft near Cuba right now.';
-  t.sub = r.last || inbound.length
-    ? `Today: ${plural(r.today.american, 'American Airlines flight')} in, ${r.today.other} by other US airlines, ${r.today.out} out.${r.stopped ? ' None for 24 hours.' : ''}`
-    : `The watch is running.${overhead} Flights to Havana and other Cuban airports will be listed as they come in.`;
+  const unwatched = (cf.schedule || []).some((x) => x.status === 'unwatched');
+  t.sub = [
+    ground.length ? `${ground.map((g) => `${g.call} at ${g.airport} since ${hhmm.format(new Date(g.since))}`).join(', ')}.` : 'None on the ground in Cuba now, as far as the data shows.',
+    r.missing.length ? `Missing today: ${r.missing.map((x) => x.call).join(', ')}.` : '',
+    r.usualHavana != null ? `Today: ${r.today.havana || 0} of the usual ${r.usualHavana} to Havana so far${unwatched ? ', but the watch only began partway through today' : ''}.` : `Today: ${r.today.havana || 0} to Havana so far.`,
+  ].filter(Boolean).join(' ');
   const box = h('div', { class: 'chart' });
-  const full = cf.days.filter((d) => d.d !== cf.today && d.runs >= 200).length;
+  const days = cf.days.map((d) => ({ d: d.d, havana: d.havana || 0, american: d.american - (d.havana || 0), other: d.other }));
+  const range = cf.archive ? `${dayMonth.format(new Date(`${cf.archive.from}T12:00:00Z`))} to ${dayMonth.format(new Date(`${cf.archive.to}T12:00:00Z`))}` : '';
   t.detail = [
-    cap('An attack is unlikely while American airliners and their crews are on the ground in Cuba. If the flights stop coming, that is worth noticing.'),
+    cap('An attack is unlikely while American airliners and their crews are on the ground in Cuba. American Airlines flies Miami to Havana about six times a day. If those flights stop coming, that is worth noticing.'),
+    h('h4', {}, 'On the ground in Cuba now'),
+    ground.length
+      ? h('ul', { class: 'rows tight' }, ground.map((g) => h('li', {}, h('span', { class: 'sw', style: 'background:#338ced' }), h('div', {}, `${g.call} · ${g.airline} · ${g.airport}`), h('span', { class: 'when' }, `in since ${hhmm.format(new Date(g.since))}`))))
+      : cap('No US airline aircraft, as far as the data shows.'),
+    cap('Nothing is seen on the ground itself. An aircraft counts as on the ground from when it passes out of view heading in until the same aircraft is seen coming back out, for up to five hours. They normally turn round in one to two hours, and none stays overnight.'),
+    h('h4', {}, "Today's regular flights to Havana"),
+    (cf.schedule || []).length
+      ? h('ul', { class: 'rows tight' }, cf.schedule.map((x) => h('li', {},
+          h('span', { class: `tagc${x.status === 'missing' ? ' is-special' : ''}` }, { seen: 'Seen', missing: 'Missing', due: 'Due', unwatched: 'Not watched' }[x.status]),
+          h('div', {}, `${x.call} · ${x.airline}`),
+          h('span', { class: 'when' }, x.seen ? `passed at ${hhmm.format(new Date(x.seen))}` : `usually ${String(Math.floor(x.usual / 60)).padStart(2, '0')}:${String(x.usual % 60).padStart(2, '0')}`),
+        )))
+      : cap('A timetable needs three full days of counting.'),
+    (cf.schedule || []).length ? cap('The timetable is learned from the past week: a flight number seen heading to Havana on most days, with its usual time in Havana time. A flight counts as missing once it is 90 minutes late. "Not watched" means this site was not yet counting at that hour. Two missing in a day sets Airspace to Changed.') : null,
     h('h4', {}, 'Flights seen in the past two days'),
     cf.flights.length
-      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 14).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? 'In' : 'Out'), h('div', {}, `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
-      : cap('None yet. A flight is listed about half an hour after it lands or leaves.'),
-    h('h4', {}, 'Flights in, by day'),
+      ? h('ul', { class: 'rows tight' }, cf.flights.slice(0, 16).map((x) => h('li', {}, h('span', { class: 'tagc' }, x.dir === 'to' ? 'In' : 'Out'), h('div', {}, `${x.call} · ${x.airline} · ${x.dir === 'to' ? 'to' : 'from'} ${x.airport}`), h('span', { class: 'when' }, clock.format(new Date(x.at))))))
+      : cap('None yet. A flight is listed about half an hour after it passes out of view.'),
+    h('h4', {}, 'US airline flights into Cuba, by day'),
     box,
     h('ul', { class: 'legend' }, FLIGHT_SERIES.map((sr) => h('li', {}, h('span', { class: 'sw', style: `background:${sr.color}` }), sr.name))),
-    cap(`Counted since ${clock.format(new Date(cf.since))} Havana time. ${full < 3 ? `A usual level needs three full days: ${full} so far.` : `Usual: ${r.usual} a day.`} Airline routes are not published for free, so a flight is recognised by coming down low near a Cuban airport. Receivers near Cuba are few, so some flights are missed.`),
+    cap(`${range ? `Days from ${range} were read from the adsb.lol archive of aircraft tracks. ` : ''}This site has counted for itself since ${clock.format(new Date(cf.since))} Havana time. Airline routes are not published for free, so a flight is recognised by its path: receivers lose Havana flights about 80 nautical miles north of the city, so times are when a flight passed out of view or came back into it, about 20 minutes from landing or take-off. A day's count can be off by one or two.`),
   ];
-  t.after = () => barChart(box, cf.days, FLIGHT_SERIES, { height: 120, slots: 21, unit: 'flights in', label: 'US airline flights into Cuba per day' });
+  t.after = () => barChart(box, days, FLIGHT_SERIES, { height: 120, slots: 21, unit: 'flights in', label: 'US airline flights into Cuba per day' });
   return t;
 }
 

@@ -202,16 +202,19 @@ function posture({ aircraft, list, history, surge, fleet, now }) {
 }
 
 // US airline flights into Cuba, as the collector recognises them. stopped is true when they used to
-// come at least twice a day and none has been seen heading in for 24 hours.
+// come at least twice a day and none has been seen heading in for 24 hours, with the watch running
+// through most of those hours (coverage24 counts its readings, of a possible 288).
 export function cubaFlightsReading(cf, now) {
   if (!cf?.days?.length) return null;
   const inbound = (cf.flights || []).filter((f) => f.dir === 'to');
-  const last = inbound[0] || null;
+  const havana = inbound.filter((f) => f.airport === 'Havana' && f.airline === 'American Airlines');
   const full = cf.days.filter((d) => d.d !== cf.today && d.runs >= 200);
   const usual = full.length >= 3 ? median(full.map((d) => d.american + d.other)) : null;
-  const today = cf.days.find((d) => d.d === cf.today) || { american: 0, other: 0, out: 0 };
+  const usualHavana = full.length >= 3 ? median(full.map((d) => d.havana || 0)) : null;
+  const today = cf.days.find((d) => d.d === cf.today) || { american: 0, other: 0, out: 0, havana: 0 };
   const quiet = !inbound.some((f) => now - Date.parse(f.at) < 24 * H) && !(cf.active || []).some((a) => a.dir === 'to');
-  return { last, usual, today, stopped: usual != null && usual >= 2 && quiet, inAir: cf.active || [] };
+  const missing = (cf.schedule || []).filter((x) => x.status === 'missing');
+  return { last: inbound[0] || null, lastHavana: havana[0] || null, usual, usualHavana, today, missing, stopped: usual != null && usual >= 2 && quiet && (cf.coverage24 || 0) >= 200, inAir: cf.active || [] };
 }
 
 // What the FAA (Federal Aviation Administration) has in force. Returns evidence rows in the same shape
@@ -239,13 +242,14 @@ function airspace({ aircraft, list, history, faa, cubaFlights, now }) {
   const base = baseline(history, 'civilOver', now);
   const ratio = civil != null && base && base.value >= 8 ? civil / base.value : null;
   const us = cubaFlightsReading(cubaFlights, now);
-  const notice = f.special.length || f.cuba.length || us?.stopped;
+  const notice = f.special.length || f.cuba.length || us?.stopped || us?.missing.length >= 2;
   out.state = closed.length || f.prohibition || (ratio != null && ratio < 0.3) ? 'alarm' : moves.length || notice || (ratio != null && ratio < 0.6) ? 'changed' : civil == null && !moves.length ? 'unknown' : 'normal';
   out.line = `${civil == null ? 'No aircraft data right now.' : `${plural(civil, 'civil aircraft', 'civil aircraft')} over Cuba now.`}${moves.length ? ` ${moves[0].lead.title}` : ''}`;
   if (ratio != null) out.notes.push(`That is ${Math.round(ratio * 100)}% of the usual ${base.value}. Traffic thinning out is an early sign that airlines are avoiding the area.`);
   else out.notes.push('No comparison with a normal day yet: the page needs a full day of readings first.');
   if (closed.length) out.notes.push('Outlets report a closure of airspace or a halt to flights.');
   if (f.special.length) out.notes.push(`${plural(f.special.count, 'FAA traffic advisory', 'FAA traffic advisories')} in force with "special operations" given as the reason. The FAA does not say what the operations are.`);
+  if (us?.missing.length) out.notes.push(`${plural(us.missing.length, 'regular flight')} to Havana ${us.missing.length === 1 ? 'has' : 'have'} not appeared today: ${us.missing.map((x) => x.call).join(', ')}.`);
   if (us?.stopped) out.notes.push(`No US airline flight has been seen heading into Cuba for 24 hours. The usual number is ${us.usual} a day.`);
   else if (us?.last) out.notes.push(`Last US airline flight seen heading into Cuba: ${us.last.call} to ${us.last.airport}, ${ago(Date.parse(us.last.at), now)}.`);
   if (f.cuba.length) out.notes.push(`${plural(f.cuba.length, 'US security notice')} for airlines names Cuba.`);
