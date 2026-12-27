@@ -40,11 +40,14 @@ const json = (body, maxAge = 0, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
 
 // What Grok is asked for, in one request, so the page can show posts as headlines:
-//   outlets    latest posts on the situation from three large news accounts
+//   outlets    the latest post on the situation from each of a list of large news accounts
 //   officials  posts from government and reporter accounts
 //   viral      what is spreading on X in the past 10 hours
 //   ships      US Navy and Coast Guard ships reported near Cuba, with the words that give the position
-const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN'];
+// The first three are shown when they have posted. The rest fill in for any of them that has not.
+const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
+// Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
+const X_VERSION = 2;
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
 
 // Each refresh finds a different handful of posts, so a ship reported an hour ago can be missing from
@@ -71,7 +74,7 @@ async function askGrok(env, lastModel) {
     '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time", "likes": number or null, "reposts": number or null, "views": number or null}';
   const prompt =
     'Use X search. The subject is the standoff between the United States and Cuba and the possibility of a US military attack on Cuba. Return four lists.\n' +
-    `1. "outlets": for each of @${X_OUTLETS.join(', @')}, its 1 or 2 most recent posts about this subject from the last 24 hours.\n` +
+    `1. "outlets": the most recent post about this subject from the last 24 hours by each of these news accounts, one post per account at most, and 9 posts at most: @${X_OUTLETS.join(', @')}. Check @${X_OUTLETS.slice(0, 3).join(', @')} first. Leave out an account that has not posted on it.\n` +
     `2. "officials": posts about this subject from the last 24 hours by these accounts: ${X_HANDLES.map((x) => '@' + x).join(', ')}. At most 10, newest first.\n` +
     '3. "viral": the posts about this subject that spread most widely on X in the last 10 hours, judged by reposts, likes and views, from any account. At most 6, most widely spread first. ' +
     'Skip jokes and pure opinion with no claim of fact.\n' +
@@ -133,7 +136,7 @@ async function askGrok(env, lastModel) {
           quote: str(x.quote, 260), url: /^https:\/\//.test(x.url || '') ? x.url : handle ? `https://x.com/${handle}` : null, ts: when(x.posted_at), handle,
         };
       });
-    return { outlets: posts(parsed.outlets, 6), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), ships, model, usage: j.usage || null };
+    return { outlets: posts(parsed.outlets, 9), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), ships, model, usage: j.usage || null };
   }
   throw new Error(err);
 }
@@ -316,7 +319,7 @@ export class Hub {
     const totalMax = setting(env.X_TOTAL_MAX, 45);
     const cached = (await this.storage.get('x')) || { at: 0, outlets: [], officials: [], viral: [], ships: [] };
     const now = Date.now();
-    if (now - cached.at < ttl || !mayRefresh) return cached;
+    if ((now - cached.at < ttl && cached.v === X_VERSION) || !mayRefresh) return cached;
     if (!env.XAI_API_KEY) return { ...cached, off: 'No Grok key is connected to the relay' };
     if (dailyMax <= 0 || totalMax <= 0) return { ...cached, off: 'X posts are switched off in the relay settings' };
     const day = new Date(now).toISOString().slice(0, 10);
@@ -331,13 +334,13 @@ export class Hub {
       await this.storage.put('x', taken);
       await this.storage.put('xTotal', total + 1);
       try {
-        const fresh = { ...(await askGrok(env, cached.model)), at: now, fetched: now, day, count: count + 1, error: '' };
+        const fresh = { ...(await askGrok(env, cached.model)), v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
         fresh.ships = mergeShipReports(cached.ships, fresh.ships, now);
         await this.storage.put('x', fresh);
         return fresh;
       } catch (e) {
         // Keep the old posts, note the problem, and allow another try in an hour.
-        const failed = { ...taken, at: now - ttl + Math.min(ttl, 60 * 60000), error: String(e.message || e).slice(0, 160) };
+        const failed = { ...taken, v: X_VERSION, at: now - ttl + Math.min(ttl, 60 * 60000), error: String(e.message || e).slice(0, 160) };
         await this.storage.put('x', failed);
         return failed;
       }

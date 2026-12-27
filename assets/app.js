@@ -150,16 +150,16 @@ function renderX() {
       ? `updated ${since(x.fetched || x.at)}.${extra}`
       : 'no posts fetched yet.';
 
-  // One column per outlet, with its mark, whether or not it has posted.
+  // Three news outlets that have posted: the three named ones first, then whichever others posted most recently.
+  const latest = new Map();
+  for (const p of [...outlets].sort((x1, x2) => Date.parse(x2.ts) - Date.parse(x1.ts))) if (!latest.has(p.handle.toLowerCase())) latest.set(p.handle.toLowerCase(), p);
+  const named = OUTLETS.filter((o) => latest.has(o.handle.toLowerCase())).map((o) => ({ p: latest.get(o.handle.toLowerCase()), o }));
+  const others = [...latest.values()].filter((p) => !OUTLETS.some((o) => o.handle.toLowerCase() === p.handle.toLowerCase())).map((p) => ({ p, o: null }));
+  const shown = [...named, ...others].slice(0, 3);
   $('#x-outlets').replaceChildren(
-    ...OUTLETS.map((o) => {
-      const posts = outlets.filter((p) => p.handle.toLowerCase() === o.handle.toLowerCase()).slice(0, 1); // the latest one only
-      return h('div', { class: 'outlet' },
-        posts.length
-          ? posts.map((p, i) => tweet(p, { outlet: o, big: i === 0 }))
-          : h('article', { class: 'tweet glass is-empty' }, h('header', {}, avatar(o.handle, o.name, o), h('div', { class: 'who' }, h('b', {}, o.name), h('span', {}, `@${o.handle}`))), h('p', { class: 'text' }, x.off ? 'Posts are off.' : 'No post on this found in the past 24 hours.')),
-      );
-    }),
+    ...(shown.length
+      ? shown.map(({ p, o }) => h('div', { class: 'outlet' }, tweet(p, { outlet: o, big: true })))
+      : [h('p', { class: 'sub glass' }, x.off ? 'Posts are off.' : 'No post on this from the large news outlets in the past 24 hours.')]),
   );
   $('#h-viral').hidden = !viral.length;
   $('#x-viral').replaceChildren(...viral.slice(0, 6).map((p) => tweet(p)));
@@ -190,7 +190,6 @@ function renderX() {
     }),
   );
   if (!ships.length) $('#ship-list').replaceChildren(h('li', { class: 'none' }, x.off ? 'Ship reports are off.' : 'No ship position reported in the past 48 hours.'));
-  renderTotals();
 }
 
 // ---------- the forces panel: photos, capacity figures, totals ----------
@@ -352,37 +351,8 @@ function renderForces() {
     }),
   );
   if (!rows.length) $('#mil-list').replaceChildren(h('li', { class: 'none' }, state.aircraft?.ok ? 'No military aircraft visible between Florida and Jamaica right now.' : 'Waiting for aircraft data.'));
-  renderTotals();
 }
 
-// Capacity of what is in view or reported, if every seat and launch cell were filled.
-function renderTotals() {
-  let troops = 0;
-  let missiles = 0;
-  const basis = [];
-  for (const s of state.ships || []) {
-    const info = shipInfo(s.name, s.type);
-    // mergeShips has made one entry of each named ship. A ship with no name cannot be told apart from the others, so it is left out.
-    if (!info || UNNAMED.test(s.name)) continue;
-    troops += info.troops;
-    missiles += info.missiles;
-    if (info.troops || info.missiles) basis.push(`${s.name}: ${[info.troops && `${num(info.troops)} troops`, info.missiles && `${num(info.missiles)} launch cells`].filter(Boolean).join(', ')}`);
-  }
-  for (const [type, calls] of state.milGroups || []) {
-    const info = AIRCRAFT[type];
-    if (!info) continue;
-    troops += info.troops * calls.length;
-    missiles += info.missiles * calls.length;
-    if (info.troops || info.missiles) basis.push(`${calls.length} × ${info.name}: ${[info.troops && `${num(info.troops * calls.length)} troops`, info.missiles && `${num(info.missiles * calls.length)} missiles`].filter(Boolean).join(', ')}`);
-  }
-  $('#force-total').replaceChildren(
-    h('div', {}, h('b', {}, troops ? `about ${num(troops)}` : '0'), h('span', {}, 'troop capacity')),
-    h('div', {}, h('b', {}, missiles ? `about ${num(missiles)}` : '0'), h('span', {}, 'missile capacity')),
-  );
-  $('#force-basis').textContent = basis.length
-    ? `Counted: ${basis.join('; ')}. These are published maximums for each type, as if every seat and launch cell were full. They are not a count of troops or missiles actually present.`
-    : 'Nothing in view or reported carries troops or missiles, by the published figures for each type. Unnamed ships and aircraft with transponders off are not counted.';
-}
 
 // ---------- prediction markets: one large chart, two small ----------
 
