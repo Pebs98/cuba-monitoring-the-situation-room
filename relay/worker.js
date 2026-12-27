@@ -40,6 +40,43 @@ const fromSite = (request, env) => !env.ALLOWED_ORIGIN || env.ALLOWED_ORIGIN.spl
 const json = (body, maxAge = 0, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
 
+// The analysts get a search of their own, limited to their accounts. Asked for as one list among five,
+// their posts were often missed.
+async function askAnalysts(env, lastModel) {
+  const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
+  const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  const prompt =
+    `Search X for the posts written in the last 48 hours by these accounts: ${X_ANALYSTS.map((x) => '@' + x).join(', ')}. ` +
+    'Keep the ones about Cuba: the United States and Cuba, military activity around Cuba, or events inside Cuba. ' +
+    'Only posts the account wrote itself: original posts, threads and quote posts with its own comment. Leave out plain reposts of other accounts and replies. ' +
+    `For each account give its 3 most recent such posts, newest first. Each post has this shape: ${post}\n` +
+    'Return ONLY a JSON object {"analysts": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
+  const models = env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))];
+  let err = 'no model tried';
+  // First with the search limited to these accounts. If that setting is refused, without it.
+  for (const tool of [{ type: 'x_search', from_date, allowed_x_handles: X_ANALYSTS }, { type: 'x_search', from_date }]) {
+    for (const model of models) {
+      const res = await fetch(`${base}/responses`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.XAI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [tool] }),
+      });
+      if (!res.ok) {
+        err = `xAI answered ${res.status} for the analysts`;
+        if ([400, 404, 422].includes(res.status)) continue;
+        throw new Error(err);
+      }
+      const j = await res.json();
+      const text = j.output_text || (j.output || []).flatMap((o) => o.content || []).map((c) => c.text || '').join('');
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('Grok did not return the analysts');
+      const mine = (p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text);
+      return { analysts: posts(JSON.parse(m[0]).analysts, 12).filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 6), usage: j.usage || null };
+    }
+  }
+  throw new Error(err);
+}
+
 // What Grok is asked for, in one request, so the page can show posts as headlines:
 //   outlets    the latest post on the situation from each of a list of large news accounts
 //   officials  posts from government and reporter accounts
@@ -49,9 +86,9 @@ const json = (body, maxAge = 0, status = 200) =>
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
-const X_VERSION = 5;
+const X_VERSION = 6;
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
-const X_ANALYSTS = ['agusantonetti'];
+const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
 
 // Each refresh finds a different handful of posts, so a ship reported an hour ago can be missing from
@@ -69,13 +106,33 @@ function mergeShipReports(old, fresh, now) {
   return [...byKey.values()].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)).slice(0, 30);
 }
 
+// The shape every post is asked for in, and the cleaning of what comes back.
+const post =
+  '{"handle": "account handle without @", "name": "display name", "text": "the post text, verbatim, in its original language, at most 280 characters", ' +
+  '"lang": "two-letter language code of the post", "text_en": "a faithful English translation if the post is not in English, otherwise null", ' +
+  '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time", "likes": number or null, "reposts": number or null, "views": number or null}';
+
+const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
+const when = (v) => new Date(Date.parse(v) || Date.now()).toISOString();
+const xUrl = (u, handle) => (/^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+/.test(u || '') ? u : `https://x.com/${handle}`);
+const posts = (list, max) =>
+  (Array.isArray(list) ? list : [])
+    .filter((p) => p && p.text && p.handle)
+    .slice(0, max)
+    .map((p) => {
+      const handle = str(p.handle, 30).replace(/^@/, '');
+      const lang = str(p.lang, 5).toLowerCase() || 'en';
+      return {
+        handle, name: str(p.name, 60) || handle, text: str(p.text, 320), lang,
+        text_en: lang !== 'en' && p.text_en ? str(p.text_en, 400) : null,
+        url: xUrl(p.url, handle), ts: when(p.posted_at), likes: count(p.likes), reposts: count(p.reposts), views: count(p.views),
+      };
+    });
+
 async function askGrok(env, lastModel) {
   const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
   const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
-  const post =
-    '{"handle": "account handle without @", "name": "display name", "text": "the post text, verbatim, in its original language, at most 280 characters", ' +
-    '"lang": "two-letter language code of the post", "text_en": "a faithful English translation if the post is not in English, otherwise null", ' +
-    '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time", "likes": number or null, "reposts": number or null, "views": number or null}';
   const prompt =
     'Use X search. The subject is the standoff between the United States and Cuba and the possibility of a US military attack on Cuba. Return four lists.\n' +
     `1. "outlets": the most recent post about this subject from the last 24 hours by each of these news accounts, one post per account at most, and 9 posts at most: @${X_OUTLETS.join(', @')}. Check @${X_OUTLETS.slice(0, 3).join(', @')} first. Leave out an account that has not posted on it.\n` +
@@ -89,9 +146,8 @@ async function askGrok(env, lastModel) {
     '"bearing": "N, NE, E, SE, S, SW, W or NW of that place if the report says, otherwise null", ' +
     '"quote": "the exact words from the post that give the position", "url": "link to the post", "posted_at": "ISO 8601 UTC time", "handle": "account that posted it"}. ' +
     'Use "north coast of Cuba" or "south coast of Cuba" when a report names only that side. Never guess a position: if a report only says "off Cuba", set near to null.\n' +
-    `5. "analysts": the most recent posts from the last 48 hours by ${X_ANALYSTS.map((x) => '@' + x).join(', ')} about Cuba, the United States and Cuba, or military activity around Cuba. Search each account's own timeline directly. Only posts they wrote themselves (original posts, threads and quote posts with their own comment), not plain reposts of other accounts and not replies. At most 5, newest first.\n` +
-    `Every post in lists 1, 2, 3 and 5 has this shape: ${post}\n` +
-    'Return ONLY a JSON object {"outlets": [...], "officials": [...], "viral": [...], "ships": [...], "analysts": [...]}, with no prose and no code fence. ' +
+    `Every post in lists 1 to 3 has this shape: ${post}\n` +
+    'Return ONLY a JSON object {"outlets": [...], "officials": [...], "viral": [...], "ships": [...]}, with no prose and no code fence. ' +
     'Never invent, merge or paraphrase a post, and never invent a number. An empty list is fine.';
   let err = 'no model tried';
   for (const model of env.XAI_MODEL ? [env.XAI_MODEL] : [...new Set([lastModel, ...X_MODELS].filter(Boolean))]) {
@@ -110,23 +166,6 @@ async function askGrok(env, lastModel) {
     const m = text.match(/\{[\s\S]*\}/);
     if (!m) throw new Error('Grok did not return a list');
     const parsed = JSON.parse(m[0]);
-    const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
-    const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
-    const when = (v) => new Date(Date.parse(v) || Date.now()).toISOString();
-    const xUrl = (u, handle) => (/^https:\/\/(x|twitter)\.com\/[^/]+\/status\/\d+/.test(u || '') ? u : `https://x.com/${handle}`);
-    const posts = (list, max) =>
-      (Array.isArray(list) ? list : [])
-        .filter((p) => p && p.text && p.handle)
-        .slice(0, max)
-        .map((p) => {
-          const handle = str(p.handle, 30).replace(/^@/, '');
-          const lang = str(p.lang, 5).toLowerCase() || 'en';
-          return {
-            handle, name: str(p.name, 60) || handle, text: str(p.text, 320), lang,
-            text_en: lang !== 'en' && p.text_en ? str(p.text_en, 400) : null,
-            url: xUrl(p.url, handle), ts: when(p.posted_at), likes: count(p.likes), reposts: count(p.reposts), views: count(p.views),
-          };
-        });
     const ships = (Array.isArray(parsed.ships) ? parsed.ships : [])
       .filter((x) => x && x.name && x.quote)
       .slice(0, 8)
@@ -141,9 +180,7 @@ async function askGrok(env, lastModel) {
           quote: str(x.quote, 260), url: /^https:\/\//.test(x.url || '') ? x.url : handle ? `https://x.com/${handle}` : null, ts: when(x.posted_at), handle,
         };
       });
-    // A repost is someone else's words, so it does not belong in the analyst's row.
-    const analysts = posts(parsed.analysts, 8).filter((p) => X_ANALYSTS.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text)).slice(0, 5);
-    return { outlets: posts(parsed.outlets, 9), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), analysts, ships, model, usage: j.usage || null };
+    return { outlets: posts(parsed.outlets, 9), officials: posts(parsed.officials, 10), viral: posts(parsed.viral, 6), ships, model, usage: j.usage || null };
   }
   throw new Error(err);
 }
@@ -341,7 +378,9 @@ export class Hub {
       await this.storage.put('x', taken);
       await this.storage.put('xTotal', total + 1);
       try {
-        const fresh = { ...(await askGrok(env, cached.model)), v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
+        // Two searches at once: the main one, and the analysts' accounts. If the second fails, the first still counts.
+        const [main, side] = await Promise.all([askGrok(env, cached.model), askAnalysts(env, cached.model).catch((e) => ({ analysts: [], analystError: String(e.message || e).slice(0, 120) }))]);
+        const fresh = { ...main, analysts: side.analysts, analystError: side.analystError || '', analystUsage: side.usage || null, v: X_VERSION, at: now, fetched: now, day, count: count + 1, error: '' };
         fresh.ships = mergeShipReports(cached.ships, fresh.ships, now);
         // The search sometimes comes back with nothing for a section that had posts an hour ago. Those
         // posts are kept while they are still inside the section's own time window.
