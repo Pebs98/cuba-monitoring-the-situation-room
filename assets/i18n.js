@@ -92,7 +92,7 @@ export const headline = (item) => (inEnglish(item) ? `${item.title} (${EN_MARK})
 // ---------- the page itself ----------
 
 const FLAG =
-  '<svg class="flag" role="img" aria-label="Bandera de Cuba" viewBox="0 0 60 30"><title>Bandera de Cuba</title>' +
+  '<svg class="cuflag" role="img" aria-label="Bandera de Cuba" viewBox="0 0 60 30"><title>Bandera de Cuba</title>' +
   '<path fill="#002a8f" d="M0 0h60v30H0z"/><path fill="#fff" d="M0 6h60v6H0zM0 18h60v6H0z"/>' +
   '<path fill="#cf142b" d="M0 0l26 15L0 30z"/>' +
   '<path fill="#fff" d="M8.66 10l1.12 3.45h3.64l-2.94 2.14 1.12 3.46-2.94-2.14-2.94 2.14 1.12-3.46-2.94-2.14h3.64z"/></svg>';

@@ -2,12 +2,13 @@
 
 A static web page that tracks signs of a United States attack on Cuba, from public data.
 
-- **Status.** One level (Quiet, Elevated, Signs of imminent action, Attack reported under way), worked out in the browser by fixed rules. No person and no AI sets it. The rules are in `assets/watch.js` and in plain words on `method.html`.
-- **Indicators.** Six readings behind the status: US military posture, airspace, official words, diplomacy, conditions inside Cuba, and market odds. Each is Normal, Changed or Alarm, with the evidence.
-- **Timeline.** Relevant events from the past two days, one line per event, marked by how many separate outlets carry it.
-- **On X now.** Posts shown as headline cards: Fox News, The New York Times and CNN, officials and reporters, and what is going viral, with other languages translated.
-- **Prediction markets.** Up to three charts, one large and two small.
-- **Map.** Aircraft and reported US Navy ship positions, as the page's background. It takes the full screen at the bottom of the page. On a phone it is a box inside its own section instead.
+- **Level.** One level (Quiet, Elevated, Signs of imminent action, Attack reported under way), worked out in the browser by fixed rules. No person and no AI sets it. The rules are in `assets/watch.js` and in plain words on `method.html`.
+- **On X.** Posts shown as headline cards: three large news outlets, then the analysts the site follows. Officials, reporters and what is going viral are at the foot of the page. Other languages are translated.
+- **Prediction markets.** The main strike market is charted near the top. Two more charts, odds by deadline and the largest bets are under "More markets" lower down.
+- **Map.** Aircraft and reported US Navy ship positions, as the page's background, with one list of ships and aircraft beside it. On a phone it is a box inside its own section instead.
+- **Timeline.** Relevant events from the past two days, one line per event, with how many outlets carry it.
+- **Warning signs.** One grid of tiles. Six decide the level: ships and aircraft, airspace, officials, diplomacy and travel advice, conditions inside Cuba, and markets. Each reads As usual, Unusual or Alarm, or Too new to judge, with the evidence behind a tap. A seventh tile shows the Havana flights.
+- **US airliners in Havana.** The regular Miami to Havana flights: how many are in Cuba, which flew, and the past week.
 - **Sources and method.** `method.html` explains the rules, what counts as confirmed, what the page cannot see, and which sources answered.
 
 Nothing on the page is checked by a person.

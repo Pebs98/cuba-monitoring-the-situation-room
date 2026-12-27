@@ -5,6 +5,7 @@ import { $, h, getJson, distNm, bearing, compass, project, pointInRing, num, lin
 import { PHONE } from './phone.js';
 import { PLANE_RELAY } from './config.js';
 import { ROLES } from './aircraft.js';
+import { flightName } from './watch.js';
 import { SITES, SITE_KINDS, SITE_SOURCE } from './sites.js';
 import { tr, trf, trv } from './i18n.js';
 
@@ -179,7 +180,8 @@ export function initPlanes({ onStats }) {
   for (let lon = -98; lon <= -62; lon += 2) L.polyline([[11, lon], [34, lon]], { className: 'graticule', interactive: false }).addTo(map);
   for (const nm of [100, 200, 300]) {
     L.circle(HAVANA, { radius: nm * 1852, className: 'ring-nm', interactive: false }).addTo(map);
-    L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${trf('nm', `${nm} nm`, nm)}</span>`, iconSize: [0, 0] }) }).addTo(map);
+    // The unit is written out on the first ring, so "nm" on the others needs no legend.
+    L.marker([HAVANA[0] + nm / 60, HAVANA[1]], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'ringlabel', html: `<span>${nm === 100 ? tr('100 nautical miles (nm)') : trf('nm', `${nm} nm`, nm)}</span>`, iconSize: [0, 0] }) }).addTo(map);
   }
   L.rectangle([[WATCH.s, WATCH.w], [WATCH.n, WATCH.e]], { className: 'watchbox', interactive: false }).addTo(map);
 
@@ -219,6 +221,9 @@ export function initPlanes({ onStats }) {
   const acLayer = L.layerGroup().addTo(map);
 
   const craft = new Map(); // hex -> { a, cls, marker, look, tip, trail, line, over, coast, row, rowSig }
+  // Which kinds of thing are on the map, by the names the legend entries carry in data-kind.
+  const onMap = { emergency: false, mil: false, cuban: false, civil: false, watch: false, ship: false };
+  const showLegend = () => { for (const li of document.querySelectorAll('#map-legend li')) li.hidden = !onMap[li.dataset.kind]; };
   let selected = null;
   let watched = new Set(); // callsigns of US airline flights going to or from Cuba
   let timer = null;
@@ -266,7 +271,10 @@ export function initPlanes({ onStats }) {
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/></svg>'
         : `<svg viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${Math.round(a.track)}deg)"><path d="${PLANE_PATH}"/></svg>`;
     const eye = watched.has(a.call);
-    const label = c.cls !== 'civil' || eye || selected === a.hex ? `<span>${escapeHtml(a.call || a.reg || a.hex.toUpperCase())}</span>` : '';
+    // A military aircraft with no callsign is labelled by what it is, "KC-135 tanker", not by its serial number.
+    const role = c.cls === 'mil' && ROLES[a.type] ? trf('role', ROLES[a.type].replace(', ', ' '), ROLES[a.type]) : '';
+    // A US airline flight to or from Cuba is labelled by airline name, as in the flights section.
+    const label = c.cls !== 'civil' || eye || selected === a.hex ? `<span>${escapeHtml((eye ? flightName(a.call) : a.call) || role || a.reg || a.hex.toUpperCase())}</span>` : '';
     const className = `ac ac-${c.cls}${eye ? ' ac-watch' : ''}${selected === a.hex ? ' ac-sel' : ''}${a.old ? ' ac-old' : ''}`;
     const html = glyph + label;
     if (c.look === className + html) return;
@@ -370,7 +378,8 @@ export function initPlanes({ onStats }) {
     const note = EMERGENCY[a.squawk] ? trf('squawkNote', `Squawk ${a.squawk}, ${EMERGENCY[a.squawk]}`, a.squawk, EMERGENCY[a.squawk]) : (ROLES[a.type] && trf('role', ROLES[a.type], ROLES[a.type])) || a.desc || '';
     const cells = {
       sel: selected === a.hex, cls: c.cls, call: a.call, reg: a.reg || a.hex.toUpperCase(), type: a.type, note,
-      alt: a.ground ? tr('ground') : a.alt != null ? num(a.alt) : '?', gs: a.gs != null ? num(a.gs) : '?',
+      // Pressure altitude can read a little below zero near sea level. That is the ground, give or take.
+      alt: a.ground || (a.alt != null && a.alt <= 0) ? tr('ground') : a.alt != null ? num(a.alt) : '?', gs: a.gs != null ? num(a.gs) : '?',
       age: a.old ? Math.max(1, Math.round((Date.now() - a.at) / 60000)) : 0, over: c.over, where: where(a),
     };
     const sig = JSON.stringify(cells);
@@ -398,7 +407,7 @@ export function initPlanes({ onStats }) {
     const status = $('#map-status');
     status.className = `status-line ${isLive ? '' : hasSnap ? 'is-warn' : 'is-bad'}`;
     status.textContent = isLive
-      ? trf('livePositions', `Live positions, refreshed every ${LIVE.interval} seconds.`, LIVE.interval)
+      ? tr('Aircraft are live. Ships are placed from news reports, so positions are rough.')
       : hasSnap
         ? LIVE
           ? live.error === 'starting' || !live.error
@@ -422,8 +431,16 @@ export function initPlanes({ onStats }) {
     rows.forEach((r, i) => r !== body.children[i] && body.insertBefore(r, body.children[i] || null));
     $('#ac-empty').hidden = listed.length > 0;
     $('#ac-empty').textContent = !(isLive || hasSnap) ? tr('Waiting for aircraft data.') : hiddenCivil ? trf('civilHidden', `No military, Cuban-registered or emergency aircraft visible. ${hiddenCivil} civil aircraft are hidden from this list.`, hiddenCivil) : tr('No aircraft are reporting a position in the watch area right now.');
-    const more = $('#ac-more');
-    if (more) more.textContent = hiddenCivil && listed.length ? trf('plusCivil', `Plus ${hiddenCivil} civil aircraft, shown faint on the map.`, hiddenCivil) : '';
+    const military = all.filter((c) => c.cls === 'mil').length;
+    const count = $('#ac-count');
+    if (count) count.textContent = all.length ? trf('militaryOther', `${military} military, ${all.length - military} other`, military, all.length - military) : '';
+    // The legend names only what is on the map now.
+    onMap.emergency = all.some((c) => c.cls === 'emergency');
+    onMap.mil = military > 0;
+    onMap.cuban = all.some((c) => c.cls === 'cuban');
+    onMap.civil = all.some((c) => c.cls === 'civil' && !watched.has(c.a.call));
+    onMap.watch = all.some((c) => watched.has(c.a.call));
+    showLegend();
 
     // detail card
     const card = $('#ac-card');
@@ -439,10 +456,10 @@ export function initPlanes({ onStats }) {
           h('dt', {}, tr('Type')), h('dd', {}, [a.type, (ROLES[a.type] && trf('role', ROLES[a.type], ROLES[a.type])) || a.desc].filter(Boolean).join(' · ') || tr('unknown')),
           h('dt', {}, tr('Registration')), h('dd', {}, a.reg || tr('unknown')),
           h('dt', {}, tr('Altitude')), h('dd', {}, a.ground ? tr('on the ground') : a.alt != null ? trf('feet', `${num(a.alt)} ft`, num(a.alt)) : tr('unknown')),
-          h('dt', {}, tr('Ground speed')), h('dd', {}, a.gs != null ? `${num(a.gs)} kt` : tr('unknown')),
+          h('dt', {}, tr('Ground speed')), h('dd', {}, a.gs != null ? trf('knots', `${num(a.gs)} knots`, num(a.gs)) : tr('unknown')),
           h('dt', {}, tr('Heading')), h('dd', {}, a.track != null ? `${Math.round(a.track)}° ${compass(a.track)}` : tr('unknown')),
           h('dt', {}, tr('Squawk')), h('dd', {}, a.squawk || tr('none')),
-          h('dt', {}, tr('Position')), h('dd', {}, `${where(a)}${c.over ? tr(', over Cuba or within 12 nm of its coast') : ''}`),
+          h('dt', {}, tr('Position')), h('dd', {}, `${where(a)}${c.over ? tr(', over Cuba or within 12 nautical miles of its coast') : ''}`),
           h('dt', {}, tr('Hex code')), h('dd', {}, a.hex.toUpperCase()),
         ),
         h('p', {}, tr('Full track: '), link(`https://globe.adsb.lol/?icao=${a.hex}`, 'adsb.lol'), ' · ', link(`https://globe.adsbexchange.com/?icao=${a.hex}`, 'ADS-B Exchange')),
@@ -589,10 +606,9 @@ export function initPlanes({ onStats }) {
           L.circle(pos, { radius: loose * 1852, className: 'ship-zone', interactive: false }).addTo(shipLayer);
         }
         if (pos) {
-          const where = area ? `somewhere along the ${area.replace(' of Cuba', '')}` : `within about ${loose} nm`;
-          const tip = trf('shipTip', `${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`, trf('shipName', s.name, s.name), s.reports?.length || 1, s.quote, area, loose);
+          const where = area ? `somewhere along the ${area.replace(' of Cuba', '')}` : `within about ${loose} nautical miles`;
           L.marker(pos, { keyboard: false, zIndexOffset: 800, icon: L.divIcon({ className: 'ship', html: `<i></i><span>${escapeHtml(trf('shipName', s.name, s.name))}</span>`, iconSize: [14, 14], iconAnchor: [7, 7] }) })
-            .bindTooltip(escapeHtml(tip), { direction: 'top', offset: [0, -8] })
+            .bindTooltip(escapeHtml(trf('shipTip', `${s.name}. ${s.reports?.length > 1 ? `${s.reports.length} reports. Most precise: ` : 'Reported: '}"${s.quote}". Not tracked: drawn ${where}.`, trf('shipName', s.name, s.name), s.reports?.length || 1, s.quote, area, loose)), { direction: 'top', offset: [0, -8] })
             .addTo(shipLayer);
         }
         if (!pos) unplaced.push(trf('shipName', s.name, s.name));
@@ -600,6 +616,8 @@ export function initPlanes({ onStats }) {
       }
       // A named ship that no report puts anywhere in particular still belongs on the map. It is
       // listed in a corner instead of being drawn at a spot nobody reported.
+      onMap.ship = out.some((s) => s.placed) || unplaced.length > 0;
+      showLegend();
       unplacedBox.hidden = !unplaced.length;
       unplacedBox.replaceChildren(h('b', {}, tr('Off Cuba, place not given: ')), unplaced.slice(0, 3).join(', '), unplaced.length > 3 ? trf('andMore', ` and ${unplaced.length - 3} more`, unplaced.length - 3) : '');
       return out;
