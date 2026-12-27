@@ -24,7 +24,7 @@
 //                 secret (a fine-grained token with Actions read and write on this one repository) and
 //                 GH_REPO. GET /health shows when it last ran and what GitHub answered.
 //
-// If ALLOWED_ORIGIN is set, only requests from that site count as someone watching or may start a
+// If ALLOWED_ORIGIN is set, only requests from the sites it lists count as someone watching or may start a
 // paid refresh. A determined outsider can fake that, which is why the total cap exists.
 
 const X_HANDLES = ['DiazCanelB', 'BrunoRguezP', 'CubaMINREX', 'CarlosFdeCossio', 'SecRubio', 'WHAAsstSecty', 'USEmbCuba', 'Southcom', '14ymedio', 'MarioJPenton'];
@@ -34,7 +34,8 @@ const BRIEF_VERSION = 2;
 
 // A setting counts when it is a number, including 0. Anything else falls back to the default.
 const setting = (v, fallback) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? fallback : Number(v));
-const fromSite = (request, env) => !env.ALLOWED_ORIGIN || request.headers.get('Origin') === env.ALLOWED_ORIGIN;
+// ALLOWED_ORIGIN may list several addresses separated by commas, for a site reachable under more than one.
+const fromSite = (request, env) => !env.ALLOWED_ORIGIN || env.ALLOWED_ORIGIN.split(',').map((o) => o.trim()).includes(request.headers.get('Origin'));
 
 const json = (body, maxAge = 0, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store' } });
