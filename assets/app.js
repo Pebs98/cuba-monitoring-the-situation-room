@@ -6,9 +6,9 @@ import { PHONE } from './phone.js';
 import { lineChart, barChart } from './chart.js';
 import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
-import { assess, chartedMarkets, cubaFlightsReading, dateOf, faaPlace, fleetNear, flightName, homeBase, LEVELS, pct, tankerSurge } from './watch.js';
+import { assess, chartedMarkets, cubaFlightsReading, dateOf, faaPlace, fleetNear, flightName, homeBase, LEVELS, pct, tankerSurge, saysAttack } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
-import { SITES, SITE_KINDS } from './sites.js';
+import { SITES, SITE_KINDS, STRIKE_PLACES } from './sites.js';
 import { PHOTOS } from './photos.js';
 import { ES, LOCALE, EN_MARK, tr, trf, trv, asWritten, inEnglish } from './i18n.js';
 
@@ -254,6 +254,7 @@ function renderX() {
 
   // Ships go to the map and to the list beside it.
   state.ships = planes?.setShips(mergeShips(x.ships || [])) || [];
+  renderStrikes();
   shipsSig = '';
   renderShips();
 }
@@ -268,7 +269,13 @@ function renderX() {
 // their reports are listed under the named ship with the most reports. With no named ship they are
 // merged by stated type.
 const UNNAMED = { test: (name) => !/^(uss|usns|uscgc)\s/i.test(name) };
-function mergeShips(list) {
+// One ship is written many ways: with or without USS, with a hull number, with any kind of quote marks.
+const shipKey = (name) => String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b(uss|usns|uscgc)\b/g, ' ').replace(/\b[a-z]{2,4}[- ]?\d{1,4}\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function mergeShips(raw) {
+  // A report that leaves out "USS" is still that ship when another report gives the same name with it.
+  const known = new Map(raw.filter((r) => !UNNAMED.test(r.name)).map((r) => [shipKey(r.name), r.name.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/[«»“”]/g, '"').replace(/[‘’]/g, "'").trim()]));
+  const list = raw.map((r) => (known.has(shipKey(r.name)) ? { ...r, name: known.get(shipKey(r.name)) } : r));
   const precision = (r) => (r.near && r.distance_nm != null && r.bearing ? 3 : r.near && r.distance_nm != null ? 2 : r.near ? 1 : 0);
   const at = (r) => Date.parse(r.ts) || 0;
   const anyNamed = list.some((r) => !UNNAMED.test(r.name));
@@ -279,7 +286,7 @@ function mergeShips(list) {
       loose.push({ ...r, unnamed: true });
       continue;
     }
-    const key = UNNAMED.test(r.name) ? `unnamed ${(r.type || '').toLowerCase()}` : r.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const key = UNNAMED.test(r.name) ? `unnamed ${(r.type || '').toLowerCase()}` : shipKey(r.name);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(r);
   }
@@ -293,6 +300,59 @@ function mergeShips(list) {
     most.reports = [...most.reports, ...loose.sort((a, b) => at(b) - at(a))];
   }
   return ships;
+}
+
+// ---------- strikes ----------
+
+// Places as headlines write them.
+const PLACE_WORDS = Object.keys(STRIKE_PLACES).map((n) => [n, new RegExp(`(?<![a-záéíóúñ])${n === 'Havana' ? '(?:la )?(?:havana|habana)' : n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[aeioun]/gi, (c) => ({ a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' })[c.toLowerCase()])}(?![a-záéíóúñ])`, 'i')]);
+const HIT = /\b(destroy\w*|destru\w*|struck|strikes? (?:on|hit|against)|hits?|bomb\w*|bombarde\w*|alcanz\w*|impact\w*|targets?|targeted|explosi\w+)\b/i;
+const TARGET = /\b(?:destroys?|destroyed|hits?|struck|bombs?|bombed|targets?|targeted|destruye|destruy[oó]|alcanz[oó]|bombardea|bombarde[oó])\s+(?:an?\s+|the\s+|el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?([^,.;:]{3,48})/i;
+
+// Where the United States is reported to have struck. Two kinds of report count: a government account
+// saying so, and two or more separate outlets naming the same town in a headline about a hit. One
+// entry per town.
+function strikeList() {
+  const now = Date.now();
+  const by = new Map();
+  const at = (place) => by.get(place) || by.set(place, { place, pos: STRIKE_PLACES[place] || null, targets: [], official: [], press: [] }).get(place);
+  const add = (list, t) => { const v = String(t || '').trim(); if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v); };
+  for (const k of state.x?.strikes || []) {
+    const e = at(k.place || '');
+    add(e.targets, k.target);
+    e.official.push(k);
+  }
+  for (const i of buildItems()) {
+    if (i.lane === 'accounts' || i.lane === 'state' || now - Date.parse(i.ts) > 48 * 3600e3) continue;
+    if (!HIT.test(i.title) || !saysAttack(i.title)) continue;
+    const place = PLACE_WORDS.find(([, re]) => re.test(i.title))?.[0];
+    if (!place) continue;
+    const e = at(place);
+    if (!e.press.some((x) => x.sourceName === i.sourceName)) e.press.push(i);
+    const t = TARGET.exec(i.title)?.[1] || '';
+    // "destroys Havana naval shipyard" names the place inside the target: the place is said separately.
+    const clean = t.replace(PLACE_WORDS.find(([n]) => n === place)[1], '').replace(/\s+(in|en|de|of|near)\s*$/i, '').replace(/\s+/g, ' ').trim();
+    if (e.press.length <= 3 && clean.length >= 4 && !/^(cuba|trump|us|u\.s\.)\b/i.test(clean)) add(e.targets, clean);
+  }
+  return [...by.values()].filter((e) => e.official.length || e.press.length >= 2).map((e) => {
+    const ts = [...e.official.map((k) => k.ts), ...e.press.map((i) => i.ts)].sort()[0];
+    const lead = e.official[0] || null;
+    return { ...e, targets: e.targets.slice(0, 3), ts, url: lead?.url || e.press[0]?.url, quote: lead?.quote || e.press[0]?.title || '', by: lead ? `@${lead.handle}` : `${e.press.length} ${tr('outlets')}` };
+  }).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+}
+
+function renderStrikes() {
+  const list = strikeList();
+  planes?.setStrikes(list);
+  const box = $('#strike-box');
+  if (!box) return;
+  box.hidden = !list.length;
+  $('#strike-list').replaceChildren(...list.map((k) => h('li', {},
+    h('b', {}, k.place ? trv(k.place) : tr('Place not given')),
+    k.targets.length ? `: ${k.targets.join(', ')}` : '',
+    ' ',
+    h('a', { class: 'src', href: k.url, target: '_blank', rel: 'noopener' }, `${k.by}${k.official.length && k.press.length ? ` + ${k.press.length} ${tr('outlets')}` : ''} · ${since(k.ts)}`),
+  )));
 }
 
 // One ship or aircraft type. Closed, it shows the picture, the name and one line. Opening it shows
@@ -326,7 +386,6 @@ const numbers = (troops, missiles, unit) =>
 // Hull numbers such as "LHD-3" say what kind of ship it is. The page prints the kind.
 const HULL = { CVN: 'Aircraft carrier', LHD: 'Amphibious assault ship', LHA: 'Amphibious assault ship', LPD: 'Amphibious transport ship', LSD: 'Dock landing ship', ESB: 'Expeditionary sea base', DDG: 'Destroyer', CG: 'Cruiser', LCS: 'Littoral combat ship', SSN: 'Submarine', SSGN: 'Submarine', 'T-AH': 'Hospital ship', 'T-AO': 'Fleet oiler', 'T-AKE': 'Supply ship', WMSL: 'Coast Guard cutter' };
 const hullKind = (hull) => tr(HULL[String(hull || '').replace(/-?\d+$/, '')] || 'Navy ship');
-const shipKey = (name) => String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Accounts of large news outlets. A report from one of them is shown ahead of others.
 const BIG_ACCOUNTS = new Set(['reuters', 'ap', 'bbcworld', 'bbcbreaking', 'foxnews', 'nytimes', 'cnn', 'wsj', 'business', 'nbcnews', 'cbsnews', 'abc', 'washingtonpost', 'miamiherald', 'axios', 'politico', 'afp', 'france24']);
 const reportRank = (r) => (r.unnamed ? -1 : 0) + (BIG_ACCOUNTS.has(String(r.handle || '').toLowerCase()) ? 2 : 0) + (/\b(reuters|associated press|verified)\b/i.test(r.quote || '') ? 1 : 0);

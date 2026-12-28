@@ -93,11 +93,17 @@
         <li data-kind="cuban" hidden><span class="dot dot-cuban"></span>Cuban-registered</li>
         <li data-kind="civil" hidden><span class="dot dot-civil"></span>Civil</li>
         <li data-kind="watch" hidden><span class="dot dot-watch"></span>US airline, to or from Cuba</li>
+        <li data-kind="strike" hidden><span class="dot dot-strike"></span>Reported US strike</li>
         <li data-kind="ship" hidden><span class="dot dot-ship"></span>Ship, as reported</li>
       </ul>
     </div>
     <div id="map-slot"></div>
     <div class="stage-side glass">
+      <div id="strike-box" hidden>
+        <h3>US strikes reported</h3>
+        <ul id="strike-list" class="strikes"></ul>
+        <p class="fine">From government accounts, or two or more outlets naming the same town. Drawn at the town named, not the exact spot.</p>
+      </div>
       <h3>US forces seen or reported</h3>
       <ul id="ship-list" class="arsenal"></ul>
       <ul id="mil-list" class="arsenal"></ul>

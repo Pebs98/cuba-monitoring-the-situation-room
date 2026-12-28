@@ -89,7 +89,12 @@ async function askGov(env) {
     'At most 3 posts per account, only posts the account wrote itself (original posts, threads, quote posts with its own comment, and video or image posts with its own caption), newest first. ' +
     `Leave out an account that has not posted about Cuba, and leave out plain reposts. Each post has this shape: ${post}\n` +
     'For every post that is not in English, text_en is required: a faithful English translation of the whole post. ' +
-    'Return ONLY a JSON object {"gov": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
+    'Second list, "strikes": every place in Cuba that these accounts say was struck by United States forces in the last 72 hours, one entry per place and target. Each: ' +
+    '{"target": "what was hit, in a few of the post\'s own words, such as naval shipyard", ' +
+    `"place": "the town or city in Cuba the post names, exactly one of: ${STRIKE_PLACES.join(', ')}; or null if it names none of them", ` +
+    '"quote": "the exact words from the post that say it was struck", "url": "link to the post", "posted_at": "ISO 8601 UTC time", "handle": "account that posted it"}. ' +
+    'Only strikes that a post states as having happened. Never guess a place.\n' +
+    'Return ONLY a JSON object {"gov": [...], "strikes": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
   const models = env.XAI_MODEL ? [env.XAI_MODEL] : X_MODELS;
   let err = 'no model tried';
   for (const tool of [{ type: 'x_search', from_date, allowed_x_handles: X_GOV }, { type: 'x_search', from_date }]) {
@@ -109,8 +114,17 @@ async function askGov(env) {
       const m = text.match(/\{[\s\S]*\}/);
       if (!m) throw new Error('Grok did not return the government posts');
       const mine = (p) => X_GOV.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text);
-      const all = posts(JSON.parse(m[0]).gov, 24);
-      return { gov: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)), seen: all.length, usage: j.usage || null };
+      const parsed = JSON.parse(m[0]);
+      const all = posts(parsed.gov, 24);
+      const strikes = (Array.isArray(parsed.strikes) ? parsed.strikes : [])
+        .filter((x) => x && x.quote && x.target)
+        .slice(0, 20)
+        .map((x) => {
+          const handle = str(x.handle, 30).replace(/^@/, '');
+          return { target: str(x.target, 80), place: STRIKE_PLACES.includes(x.place) ? x.place : null, quote: str(x.quote, 260), url: /^https:\/\//.test(x.url || '') ? x.url : handle ? `https://x.com/${handle}` : null, ts: when(x.posted_at), handle };
+        })
+        .filter((x) => X_GOV.some((a) => a.toLowerCase() === x.handle.toLowerCase()));
+      return { gov: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)), strikes, seen: all.length, usage: j.usage || null };
     }
   }
   throw new Error(err);
@@ -133,7 +147,9 @@ const A_VERSION = 2;
 // of War, the State Department and its Secretary, Southern Command, and Cuba's president and foreign ministry.
 // The search takes ten accounts at most.
 const X_GOV = ['WhiteHouse', 'POTUS', 'PressSec', 'SecWar', 'DeptofWar', 'StateDept', 'SecRubio', 'Southcom', 'DiazCanelB', 'CubaMINREX'];
-const G_VERSION = 1;
+const G_VERSION = 2;
+// Places a strike report can be pinned to. The page holds the position of each.
+const STRIKE_PLACES = ['Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santa Clara', 'Camagüey', 'Holguín', 'Santiago de Cuba', 'Guantánamo', 'Pinar del Río', 'San Antonio de los Baños', 'Bejucal', 'Cabañas', 'Nuevitas', 'Moa', 'Isla de la Juventud', 'Sancti Spíritus', 'Ciego de Ávila', 'Las Tunas', 'Bayamo', 'Manzanillo', 'San Julián', 'Artemisa', 'Güines', 'Baracoa'];
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
 const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca', 'Darkfibr3'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
@@ -396,7 +412,7 @@ export class Hub {
     if (url.pathname === '/x') {
       const site = fromSite(request, this.env);
       const [x, a, g] = await Promise.all([this.xPosts(site), this.analystPosts(site), this.govPosts(site)]);
-      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '', gov: g.gov || [], govAt: g.fetched || null, govError: g.error || '' }, 60);
+      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '', gov: g.gov || [], strikes: g.strikes || [], govAt: g.fetched || null, govError: g.error || '' }, 60);
     }
     if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
     if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
@@ -457,7 +473,10 @@ export class Hub {
       try {
         const got = await askGov(env);
         const byUrl = new Map([...(cached.gov || []), ...got.gov].filter((p) => now - Date.parse(p.ts) < 36 * 3600e3).map((p) => [p.url, p]));
-        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, gov: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 24) };
+        // Strike reports stay for three days. One entry per place and target, the newest report of each.
+        const byKey = new Map();
+        for (const k of [...(cached.strikes || []), ...got.strikes].filter((k) => now - Date.parse(k.ts) < 72 * 3600e3).sort((x, y) => Date.parse(x.ts) - Date.parse(y.ts))) byKey.set(`${k.place}|${k.target.toLowerCase()}`, k);
+        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, gov: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 24), strikes: [...byKey.values()] };
         await this.storage.put('xg', fresh);
         return fresh;
       } catch (e) {

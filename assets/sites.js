@@ -57,3 +57,34 @@ export const SITES = [
   { n: 'Felton', kind: 'power', lat: 20.7408, lon: -75.655, src: 'gppd', note: 'Lidio Ramón Pérez power plant, the main plant of eastern Cuba.' },
   { n: 'Nuevitas', kind: 'power', lat: 21.5656, lon: -77.2711, src: 'gppd', note: '10 de Octubre power plant and the port of Nuevitas.' },
 ];
+
+// Towns a strike report can be pinned to. A strike is drawn at the town its report names, not at the
+// exact spot, which reports rarely give.
+export const STRIKE_PLACES = {
+  'Havana': [23.135, -82.345],
+  'Mariel': [22.99, -82.75],
+  'Matanzas': [23.04, -81.58],
+  'Varadero': [23.15, -81.25],
+  'Cienfuegos': [22.15, -80.44],
+  'Santa Clara': [22.41, -79.96],
+  'Camagüey': [21.38, -77.92],
+  'Holguín': [20.89, -76.26],
+  'Santiago de Cuba': [20.02, -75.83],
+  'Guantánamo': [20.14, -75.21],
+  'Pinar del Río': [22.42, -83.7],
+  'San Antonio de los Baños': [22.87, -82.51],
+  'Bejucal': [22.93, -82.39],
+  'Cabañas': [22.98, -82.92],
+  'Nuevitas': [21.55, -77.27],
+  'Moa': [20.66, -74.94],
+  'Isla de la Juventud': [21.75, -82.85],
+  'Sancti Spíritus': [21.93, -79.44],
+  'Ciego de Ávila': [21.84, -78.76],
+  'Las Tunas': [20.96, -76.95],
+  'Bayamo': [20.38, -76.64],
+  'Manzanillo': [20.34, -77.12],
+  'San Julián': [22.1, -84.15],
+  'Artemisa': [22.81, -82.76],
+  'Güines': [22.84, -82.03],
+  'Baracoa': [20.35, -74.5],
+};

@@ -217,12 +217,13 @@ export function initPlanes({ onStats }) {
   zoomClass();
 
   const shipLayer = L.layerGroup().addTo(map);
+  const strikeLayer = L.layerGroup().addTo(map);
   const trailLayer = L.layerGroup().addTo(map);
   const acLayer = L.layerGroup().addTo(map);
 
   const craft = new Map(); // hex -> { a, cls, marker, look, tip, trail, line, over, coast, row, rowSig }
   // Which kinds of thing are on the map, by the names the legend entries carry in data-kind.
-  const onMap = { emergency: false, mil: false, cuban: false, civil: false, watch: false, ship: false };
+  const onMap = { emergency: false, mil: false, cuban: false, civil: false, watch: false, ship: false, strike: false };
   const showLegend = () => { for (const li of document.querySelectorAll('#map-legend li')) li.hidden = !onMap[li.dataset.kind]; };
   let selected = null;
   let watched = new Set(); // callsigns of US airline flights going to or from Cuba
@@ -565,6 +566,19 @@ export function initPlanes({ onStats }) {
       closeNotes();
       siteMarkers[i].openTooltip();
       showMap();
+    },
+    // Reported strikes. Each is drawn at the town its report names, not at the exact spot.
+    setStrikes(list) {
+      strikeLayer.clearLayers();
+      const placed = (list || []).filter((k) => k.pos);
+      for (const k of placed) {
+        const what = k.targets.length ? k.targets.join(', ') : tr('strike reported');
+        L.marker(k.pos, { keyboard: false, zIndexOffset: 900, icon: L.divIcon({ className: 'strike', html: `<i></i><span>${escapeHtml(what)}</span>`, iconSize: [18, 18], iconAnchor: [9, 9] }) })
+          .bindTooltip(`<b>${escapeHtml(tr('Reported US strike'))} · ${escapeHtml(trv(k.place))}</b><br>${escapeHtml(what)}<br>${escapeHtml(k.by)}: "${escapeHtml(k.quote)}"<br><i>${escapeHtml(tr('Drawn at the town named, not the exact spot.'))}</i>`, { direction: 'top', offset: [0, -10] })
+          .addTo(strikeLayer);
+      }
+      onMap.strike = placed.length > 0;
+      showLegend();
     },
     // Ships are not tracked. Each is drawn where a report's own words put it, inside a circle that
     // shows how loose that is. Reports that name no place are listed but not drawn.

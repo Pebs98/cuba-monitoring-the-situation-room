@@ -699,3 +699,13 @@ body.doc .foot { padding: 18px 0; border-top: 1px solid var(--rule); }
   table.plain.health td, table.plain.health th { padding-right: 5px; }
   table.plain.health .pill { padding: 0 5px; margin-right: 0; }
 }
+
+/* Reported strikes */
+.strike i { display: block; width: 14px; height: 14px; margin: 2px; background: var(--red, #ff453a); border: 1.5px solid #000; border-radius: 50%; box-shadow: 0 0 0 3px rgba(255, 69, 58, .35), 0 0 0 8px rgba(255, 69, 58, .15); }
+.strike span { position: absolute; left: 24px; top: -1px; white-space: nowrap; font: 600 11.5px/1.4 var(--body); color: #ff8a80; background: rgba(0, 0, 0, .85); padding: 0 6px; border-radius: 4px; }
+.dot-strike { background: #ff453a; box-shadow: 0 0 0 2px rgba(255, 69, 58, .35); }
+#strike-box { margin-bottom: 14px; }
+#strike-box[hidden] { display: none; }
+.strikes { list-style: none; margin: 6px 0; padding: 0; }
+.strikes li { padding: 6px 0 6px 12px; border-left: 2px solid #ff453a; margin-bottom: 6px; font-size: 13.5px; line-height: 1.4; }
+.strikes .src { display: block; font-size: 12px; opacity: .75; }
