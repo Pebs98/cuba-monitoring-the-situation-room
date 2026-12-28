@@ -139,11 +139,11 @@ export const relevantEvents = (items, now) => relevant(items, now).shown;
 
 // ---------- patterns the rules look for ----------
 
-const hedged = /\b(fears?|could|may|might|would|if|whether|possible|posible|podr[ií]an?|temor\w*|rumou?rs?|rumores|plans?|planea\w*|weigh\w*|consider\w*|threat\w*|amenaza\w*|warns?|advierte\w*|ready|prepar\w*|simulacro|drill|exercise|ejercicio)\b/i;
+const hedged = /\b(fears?|could|may|might|would|if|si|whether|possible|posible|podr[ií]an?|temor\w*|rumou?rs?|rumores|plans?|planea\w*|weigh\w*|consider\w*|threat\w*|amenaza\w*|warns?|advierte\w*|ready|prepar\w*|simulacro|drill|exercise|ejercicio|un (posible |eventual )?ataque|una (posible |eventual )?(agresi[oó]n|invasi[oó]n)|pasar[ií]a|qu[eé] pasa si|en caso de|eventual(es)?|hipot[eé]tic\w*|hypothetical|escenarios?|scenarios?|what if)\b/i;
 const PAT = {
   underway: /\b(strikes? (hit|hits|begin|begins|began|under ?way)|launch(es|ed) (air ?)?strikes|begins? (bombing|the invasion|strikes|its attack)|began (bombing|the invasion|strikes|its attack)|has (struck|attacked|invaded|bombed)|(us|u\.s\.|american) (forces|troops|jets|warplanes|missiles) (strike|hit|bomb|attack|land)\w*|troops land(ed)?|explosions? (rock|hit|heard in)\w*|bombarde(a|an|aron|ó) |ataca(n|ron)? (a )?cuba|comenz[oó] (la invasi[oó]n|el ataque|el bombardeo)|inici[oó] (la invasi[oó]n|el ataque|el bombardeo)|desembarc(an|aron|ó))\b/i,
   ships: /\b(warships?|buques? de guerra|destroyers?|destructor(es)?|aircraft carrier|portaaviones|navy ship|strike group|grupo de ataque|amphibious|anfibio)\b/i,
-  airClosed: /\b(airspace (is |was |has been )?(closed|shut)|clos(es|ed|ing) (its |the |cuban )?airspace|cierra (su |el )?espacio a[eé]reo|cierre del espacio a[eé]reo|no-fly zone|zona de exclusi[oó]n a[eé]rea|all flights (to cuba )?(cancel|suspend)\w*|suspend(s|ed) all flights)\b/i,
+  airClosed: /\b(airspace (is |was |has been )?(closed|shut)|clos(es|ed|ing) (its |the |cuban |cuba'?s? |cuba )?airspace|cierra (su |el )?espacio a[eé]reo|cierre del espacio a[eé]reo|no-fly zone|zona de exclusi[oó]n a[eé]rea|all flights (to cuba )?(cancel|suspend)\w*|suspend(s|ed) all flights)\b/i,
   leave: /\b(ordered departure|orders? (all )?(americans|citizens|staff|personnel|diplomats) to leave|leave (cuba )?immediately|do not travel|level 4|salgan (de cuba )?de inmediato|ultimatum|ultim[aá]tum|declar(es|ed|a|ó) (war|la guerra)|estado de guerra|state of war)\b/i,
   embassyShut: /\b(embassy (closes|closed|closing|evacuat\w*|suspends? operations)|cierra (su |la )?embajada|evac[uú]a\w* (su |la )?embajada|breaks? (off )?(diplomatic )?relations|severs? (diplomatic )?(ties|relations)|rompe (las )?relaciones)\b/i,
   diploMove: /\b(withdraw\w*|pulls?|pulled|retira\w*|downgrad\w*|expel\w*|expuls\w*|recall\w*|security council|consejo de seguridad|emergency (meeting|session)|sesi[oó]n de emergencia|sanctions?|sanciones)\b/i,
@@ -151,6 +151,26 @@ const PAT = {
   blackout: /\b(nationwide blackout|total blackout|apag[oó]n (general|total|nacional|masivo)|colapso .{0,20}sistema el[eé]ctrico|desconexi[oó]n total)\b/i,
   alertInside: /\b(alerta m[aá]xima|maximum alert|combat readiness|disposici[oó]n combativa|air raid|sirens?|sirenas?|mobili[sz]\w+|moviliza\w+|curfew|toque de queda|evacuat\w*|evacuaci[oó]n|shelters?|refugios?)\b/i,
 };
+// The United States as the subject of a verb of attack, with Cuba or the strikes as its object:
+// "US strikes Cuba", "U.S. launches airstrikes on Cuba", "Trump ataca a Cuba", "EEUU bombardea La Habana".
+const US = "(?:us|u\\.s\\.|united states|american?s?|trump|pentagon|ee\\.? ?uu\\.?|estados unidos|washington)";
+const STRUCK = new RegExp(`(?<![a-záéíóúñ])${US}(?![a-záéíóúñ])[^.;:?]{0,18}?(?<![a-záéíóúñ])(?:launch(?:es|ed)|strikes|struck|attacks|attacked|bombs|bombed|hits|invades|invaded|ataca|atac[oó]|bombardea|bombarde[oó]|lanza|lanz[oó]|invade|invadi[oó])(?![a-záéíóúñ])[^.;:?]{0,45}?(?<![a-záéíóúñ])(?:cuba|havana|la habana|air ?strikes?|strikes?|ataques?|bombardeos?|misiles|missiles)(?![a-záéíóúñ])`, 'i');
+// The attack spoken of as something that has happened: "after the attack", "condena el ataque de EEUU",
+// "the US strikes on Cuba", "ataque de EE.UU. a Cuba".
+const AFTERMATH = new RegExp(`(?<![a-záéíóúñ])(?:(?:after|following|tras|luego de|despu[eé]s de)(?: the| el| los| la)? (?:us |u\\.s\\. )?(?:attack|air ?strikes?|strikes?|bombing|ataques?|bombardeos?|agresi[oó]n)|(?:condemns?|denounces?|condena\\w*|repudi\\w*|rechaz\\w*)[^.;:?]{0,40}(?:attack|air ?strikes?|strikes|agresi[oó]n|ataques?)[^.;:?]{0,30}(?:cuba|la isla)|the ${US} (?:military |air ?)?(?:strikes?|attack|air ?strikes?|bombing) (?:on|against|in) cuba|(?:el |los |del |al )(?:ataques?|bombardeos?)(?: militar(?:es)?| a[eé]reos?)? (?:de |a |contra |en |sobre )(?:${US}|cuba|la habana))(?![a-záéíóúñ])`, 'i');
+// Attack words used of something other than force: "US hits Cuba with new sanctions".
+const NOT_FORCE = /\b(sanctions?|sanciones|tariffs?|aranceles|polic(y|ies)|pol[ií]ticas?|critic\w*|verbal\w*|cyber\w*|cibern\w*)\b/i;
+// Does a headline say the attack has happened? Speculation before the statement rules it out
+// ("Trump weighs strikes on Cuba"), speculation after it does not ("US launches airstrikes on Cuba,
+// after threatening the island for months"). A question never counts.
+export function saysAttack(title) {
+  const t = String(title || '');
+  if (/[?¿]/.test(t) || NOT_FORCE.test(t)) return false;
+  const m = STRUCK.exec(t);
+  if (m && !hedged.test(t.slice(0, m.index + m[0].length))) return true;
+  return (PAT.underway.test(t) || AFTERMATH.test(t)) && !hedged.test(t);
+}
+
 const textOf = (s) => s.items.map((i) => i.title).join(' · ');
 const within = (s, now, hours) => now - s.ts < hours * H;
 // In Spanish a headline is shown as its source wrote it, and one in English is flagged (en) so the page can mark it.
@@ -594,12 +614,18 @@ export function assess(inputs) {
   const ctx = { ...inputs, list, internet: net, markets, moves, faa: inputs.signals?.faa, advisories: inputs.signals?.advisories, fleet: inputs.signals?.fleet };
   const indicators = [posture(ctx), airspace(ctx), official(ctx), diplomacy(ctx), inside(ctx), market(ctx)];
 
-  const under = pick(list, (s) => PAT.underway.test(s.lead.title) && !hedged.test(s.lead.title), now, 12);
+  // An attack under way: three or more separate outlets, state media aside, each saying in its own
+  // headline that the attack has happened, within the past 12 hours. Coverage of one event splits into
+  // many small stories, so the outlets are counted across stories.
+  const said = (s) => s.items.filter((i) => saysAttack(i.title));
+  const hits = list.filter((s) => within(s, now, 12) && said(s).length);
+  const voices = new Set(hits.flatMap((s) => said(s).filter((i) => i.lane !== 'state').map((i) => i.sourceName)));
+  const under = voices.size >= CONFIRM_OUTLETS ? hits.sort((a, b) => said(b).length - said(a).length || b.ts - a.ts) : [];
   const alarms = indicators.filter((i) => i.state === 'alarm');
   const changed = indicators.filter((i) => i.state === 'changed');
   const level = under.length ? 'underway' : alarms.length >= 2 ? 'imminent' : alarms.length >= 1 || changed.length >= 3 ? 'elevated' : 'quiet';
   const why = under.length
-    ? trf('attackInProgress', `${under[0].outlets.length} outlets report an attack in progress.`, under[0].outlets.length)
+    ? trf('attackInProgress', `${voices.size} outlets report an attack in progress.`, voices.size)
     : alarms.length
       ? trf('atAlarm', `${plural(alarms.length, 'warning sign')} at alarm level: ${alarms.map((i) => i.name).join(', ')}.`, alarms.length, alarms.map((i) => i.name).join(', '))
       : changed.length
