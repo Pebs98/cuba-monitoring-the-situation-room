@@ -51,7 +51,10 @@ function buildItems() {
   if (!x) return base;
   // lang is the language of the title. orig is the post as written, kept when that was in Spanish.
   const post = (p) => ({ title: p.text_en || p.text, url: p.url, sourceName: `@${p.handle}`, lane: 'accounts', ts: p.ts, lang: p.text_en ? 'en' : p.lang, orig: p.text_en && p.lang === 'es' ? p.text : undefined });
-  return [...base, ...(x.officials || x.accounts || []).map(post)];
+  // Government accounts and the other officials' accounts both count as official words.
+  const seen = new Set();
+  const accounts = [...(x.gov || []), ...(x.officials || x.accounts || [])].filter((p) => !seen.has(p.url) && seen.add(p.url));
+  return [...base, ...accounts.map(post)];
 }
 
 // ---------- the level ----------
@@ -235,10 +238,19 @@ function renderX() {
   $('#h-analyst').hidden = !analysts.cards.length;
   $('#h-analyst').textContent = analysts.accounts > 1 ? tr('Top analysts') : tr('Top analyst');
   $('#x-analyst').replaceChildren(...analysts.cards.map((p) => tweet(p)));
+  // Government accounts: the newest post from each first, six cards at most.
+  const gov = (x.gov || []).slice().sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
+  const govSeen = new Set();
+  const govFirst = gov.filter((p) => !govSeen.has(p.handle.toLowerCase()) && govSeen.add(p.handle.toLowerCase()));
+  const govCards = [...govFirst, ...gov.filter((p) => !govFirst.includes(p))].slice(0, 6);
+  $('#h-gov').hidden = !govCards.length;
+  $('#x-gov').replaceChildren(...govCards.map((p) => tweet(p)));
   $('#h-viral').hidden = !viral.length;
   $('#x-viral').replaceChildren(...viral.slice(0, 6).map((p) => tweet(p)));
-  $('#h-off').hidden = !officials.length;
-  $('#x-officials').replaceChildren(...officials.slice(0, 6).map((p) => tweet(p)));
+  const govUrls = new Set((x.gov || []).map((p) => p.url));
+  const otherOfficials = officials.filter((p) => !govUrls.has(p.url));
+  $('#h-off').hidden = !otherOfficials.length;
+  $('#x-officials').replaceChildren(...otherOfficials.slice(0, 6).map((p) => tweet(p)));
 
   // Ships go to the map and to the list beside it.
   state.ships = planes?.setShips(mergeShips(x.ships || [])) || [];

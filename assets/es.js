@@ -538,6 +538,7 @@ export const TEXT = {
   'Posts are off.': 'Las publicaciones están desactivadas.',
   'No post on this from the large news outlets in the past 24 hours.': 'Ninguna publicación sobre esto de los grandes medios de noticias en las últimas 24 horas.',
   'Top analysts': 'Analistas destacados',
+  'Government accounts': 'Cuentas de gobierno',
   'Aircraft carrier': 'Portaaviones',
   'Amphibious assault ship': 'Buque de asalto anfibio',
   'Amphibious transport ship': 'Buque de transporte anfibio',

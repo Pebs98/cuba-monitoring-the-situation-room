@@ -79,11 +79,49 @@ async function askAnalysts(env, lastModel) {
   throw new Error(err);
 }
 
+// Government accounts on both sides get a search of their own too, for what they say about Cuba.
+async function askGov(env) {
+  const base = env.XAI_BASE_URL || 'https://api.x.ai/v1';
+  const from_date = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  const prompt =
+    `Search the timelines of these government X accounts: ${X_GOV.map((x) => '@' + x).join(', ')}. ` +
+    'For each account, give its most recent posts from the last 24 hours about Cuba: the United States and Cuba, military action against Cuba, statements, warnings and orders about it. ' +
+    'At most 3 posts per account, only posts the account wrote itself (original posts, threads, quote posts with its own comment, and video or image posts with its own caption), newest first. ' +
+    `Leave out an account that has not posted about Cuba, and leave out plain reposts. Each post has this shape: ${post}\n` +
+    'For every post that is not in English, text_en is required: a faithful English translation of the whole post. ' +
+    'Return ONLY a JSON object {"gov": [...]}, with no prose and no code fence. Never invent or paraphrase a post. An empty list is fine.';
+  const models = env.XAI_MODEL ? [env.XAI_MODEL] : X_MODELS;
+  let err = 'no model tried';
+  for (const tool of [{ type: 'x_search', from_date, allowed_x_handles: X_GOV }, { type: 'x_search', from_date }]) {
+    for (const model of models) {
+      const res = await fetch(`${base}/responses`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.XAI_API_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [tool] }),
+      });
+      if (!res.ok) {
+        err = `xAI answered ${res.status} for the government accounts`;
+        if ([400, 404, 422].includes(res.status)) continue;
+        throw new Error(err);
+      }
+      const j = await res.json();
+      const text = j.output_text || (j.output || []).flatMap((o) => o.content || []).map((c) => c.text || '').join('');
+      const m = text.match(/\{[\s\S]*\}/);
+      if (!m) throw new Error('Grok did not return the government posts');
+      const mine = (p) => X_GOV.some((a) => a.toLowerCase() === p.handle.toLowerCase()) && !/^RT @/i.test(p.text);
+      const all = posts(JSON.parse(m[0]).gov, 24);
+      return { gov: all.filter(mine).sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)), seen: all.length, usage: j.usage || null };
+    }
+  }
+  throw new Error(err);
+}
+
 // What Grok is asked for, in one request, so the page can show posts as headlines:
 //   outlets    the latest post on the situation from each of a list of large news accounts
 //   officials  posts from government and reporter accounts
 //   viral      what is spreading on X in the past 10 hours
 //   analysts   the latest posts from the analysts named in X_ANALYSTS
+//   gov        what the government accounts named in X_GOV say about Cuba
 //   ships      US Navy and Coast Guard ships reported near Cuba, with the words that give the position
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
@@ -91,6 +129,11 @@ const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WS
 const X_VERSION = 6;
 // The analysts' store has its own number, so changing their search does not force a main refresh.
 const A_VERSION = 2;
+// Government accounts: the White House, the President, the press secretary, the Secretary and Department
+// of War, the State Department and its Secretary, Southern Command, and Cuba's president and foreign ministry.
+// The search takes ten accounts at most.
+const X_GOV = ['WhiteHouse', 'POTUS', 'PressSec', 'SecWar', 'DeptofWar', 'StateDept', 'SecRubio', 'Southcom', 'DiazCanelB', 'CubaMINREX'];
+const G_VERSION = 1;
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
 const X_ANALYSTS = ['agusantonetti', 'BrianPFonseca', 'Darkfibr3'];
 const PLACES_FOR_SHIPS = ['north coast of Cuba', 'south coast of Cuba', 'Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santiago de Cuba', 'Guantánamo Bay', 'Holguín', 'Isla de la Juventud', 'Pinar del Río', 'Key West', 'Miami', 'Florida Straits', 'Windward Passage', 'Yucatán Channel', 'Cayman Islands', 'Jamaica', 'Bahamas'];
@@ -352,8 +395,8 @@ export class Hub {
     }
     if (url.pathname === '/x') {
       const site = fromSite(request, this.env);
-      const [x, a] = await Promise.all([this.xPosts(site), this.analystPosts(site)]);
-      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '' }, 60);
+      const [x, a, g] = await Promise.all([this.xPosts(site), this.analystPosts(site), this.govPosts(site)]);
+      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '', gov: g.gov || [], govAt: g.fetched || null, govError: g.error || '' }, 60);
     }
     if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
     if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
@@ -394,6 +437,36 @@ export class Hub {
       }
     })().finally(() => { this.pendingA = null; });
     return this.pendingA;
+  }
+
+  // Government accounts' posts about Cuba, refreshed every half hour while someone has the page open,
+  // with a daily allowance of their own. Posts stay for 36 hours.
+  async govPosts(mayRefresh) {
+    const env = this.env;
+    const ttl = setting(env.GOV_TTL_MIN, 30) * 60000;
+    const dailyMax = setting(env.GOV_DAILY_MAX, 24);
+    const cached = (await this.storage.get('xg')) || { at: 0, gov: [] };
+    const now = Date.now();
+    if ((now - cached.at < ttl && cached.v === G_VERSION) || !mayRefresh || !env.XAI_API_KEY || dailyMax <= 0) return cached;
+    const day = new Date(now).toISOString().slice(0, 10);
+    const count = cached.day === day ? cached.count || 0 : 0;
+    if (count >= dailyMax) return cached;
+    this.pendingG ||= (async () => {
+      const taken = { ...cached, v: G_VERSION, at: now, day, count: count + 1, error: '' };
+      await this.storage.put('xg', taken);
+      try {
+        const got = await askGov(env);
+        const byUrl = new Map([...(cached.gov || []), ...got.gov].filter((p) => now - Date.parse(p.ts) < 36 * 3600e3).map((p) => [p.url, p]));
+        const fresh = { ...taken, fetched: now, seen: got.seen, usage: got.usage, gov: [...byUrl.values()].sort((x, y) => Date.parse(y.ts) - Date.parse(x.ts)).slice(0, 24) };
+        await this.storage.put('xg', fresh);
+        return fresh;
+      } catch (e) {
+        const failed = { ...taken, error: String(e.message || e).slice(0, 160) };
+        await this.storage.put('xg', failed);
+        return failed;
+      }
+    })().finally(() => { this.pendingG = null; });
+    return this.pendingG;
   }
 
   async xPosts(mayRefresh) {
