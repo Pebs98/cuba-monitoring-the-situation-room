@@ -352,7 +352,7 @@ function strikeList() {
   return [...by.values()].filter((e) => e.official.length || e.press.length >= 2).map((e) => {
     const ts = [...e.official.map((k) => k.ts), ...e.press.map((i) => i.ts)].sort()[0];
     const lead = e.official[0] || null;
-    return { ...e, targets: e.targets.slice(0, 3), ts, url: lead?.url || e.press[0]?.url, quote: lead?.quote || e.press[0]?.title || '', by: lead ? `@${lead.handle}` : `${e.press.length} ${tr('outlets')}` };
+    return { ...e, targets: e.targets.slice(0, 3), ts, url: lead?.url || e.press[0]?.url, quote: lead?.quote || e.press[0]?.title || '', by: lead ? `@${lead.handle}` : `${e.press.length} ${tr(e.press.length === 1 ? 'outlet' : 'outlets')}` };
   }).sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
 }
 
@@ -366,7 +366,7 @@ function renderStrikes() {
     h('b', {}, k.place ? trv(k.place) : tr('Place not given')),
     k.targets.length ? `: ${k.targets.join(', ')}` : '',
     ' ',
-    h('a', { class: 'src', href: k.url, target: '_blank', rel: 'noopener' }, `${k.by}${k.official.length && k.press.length ? ` + ${k.press.length} ${tr('outlets')}` : ''} · ${since(k.ts)}`),
+    h('a', { class: 'src', href: k.url, target: '_blank', rel: 'noopener' }, `${k.by}${k.official.length && k.press.length ? ` + ${k.press.length} ${tr(k.press.length === 1 ? 'outlet' : 'outlets')}` : ''} · ${since(k.ts)}`),
   )));
 }
 

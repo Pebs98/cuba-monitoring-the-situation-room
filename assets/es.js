@@ -544,6 +544,7 @@ export const TEXT = {
   'strike reported': 'ataque reportado',
   'Place not given': 'Lugar no indicado',
   'outlets': 'medios',
+  'outlet': 'medio',
   'Drawn at the town named, not the exact spot.': 'Dibujado en la localidad nombrada, no en el punto exacto.',
   'From government accounts, or two or more outlets naming the same town. Drawn at the town named, not the exact spot.': 'Según cuentas de gobierno, o dos o más medios que nombran la misma localidad. Dibujado en la localidad nombrada, no en el punto exacto.',
   'Aircraft carrier': 'Portaaviones',
