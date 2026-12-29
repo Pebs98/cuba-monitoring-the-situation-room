@@ -140,9 +140,9 @@ async function askGov(env) {
 // The first three are shown when they have posted. The rest fill in for any of them that has not.
 const X_OUTLETS = ['FoxNews', 'nytimes', 'CNN', 'Reuters', 'AP', 'BBCWorld', 'WSJ', 'business', 'NBCNews', 'CBSNews', 'ABC', 'washingtonpost', 'MiamiHerald', 'axios', 'politico'];
 // Raised when the question put to Grok changes, so the stored answer is replaced at the next visit.
-const X_VERSION = 6;
+const X_VERSION = 7;
 // The analysts' store has its own number, so changing their search does not force a main refresh.
-const A_VERSION = 2;
+const A_VERSION = 3;
 // Government accounts: the White House, the President, the press secretary, the Secretary and Department
 // of War, the State Department and its Secretary, Southern Command, and Cuba's president and foreign ministry.
 // The search takes ten accounts at most.
