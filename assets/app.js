@@ -8,7 +8,7 @@ import { initPlanes } from './planes.js';
 import { PLANE_RELAY } from './config.js';
 import { assess, chartedMarkets, cubaFlightsReading, dateOf, faaPlace, fleetNear, flightName, homeBase, LEVELS, pct, tankerSurge, saysAttack } from './watch.js';
 import { AIRCRAFT, shipInfo, shipArticles } from './arsenal.js';
-import { SITES, SITE_KINDS, STRIKE_PLACES } from './sites.js';
+import { CONFIRMED_STRIKES, SITES, SITE_KINDS, STRIKE_PLACES } from './sites.js';
 import { PHOTOS } from './photos.js';
 import { ES, LOCALE, EN_MARK, tr, trf, trv, asWritten, inEnglish } from './i18n.js';
 
@@ -307,7 +307,17 @@ function mergeShips(raw) {
 // Places as headlines write them.
 const PLACE_WORDS = Object.keys(STRIKE_PLACES).map((n) => [n, new RegExp(`(?<![a-záéíóúñ])${n === 'Havana' ? '(?:la )?(?:havana|habana)' : n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[aeioun]/gi, (c) => ({ a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uúü]', n: '[nñ]' })[c.toLowerCase()])}(?![a-záéíóúñ])`, 'i')]);
 const HIT = /\b(destroy\w*|destru\w*|struck|strikes? (?:on|hit|against)|hits?|bomb\w*|bombarde\w*|alcanz\w*|impact\w*|targets?|targeted|explosi\w+)\b/i;
-const TARGET = /\b(?:destroys?|destroyed|hits?|struck|bombs?|bombed|targets?|targeted|destruye|destruy[oó]|alcanz[oó]|bombardea|bombarde[oó])\s+(?:an?\s+|the\s+|el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?([^,.;:]{3,48})/i;
+const TARGET = /\b(?:strikes? (?:on|against)|destroys?|destroyed|hits?|struck|bombs?|bombed|targets?|targeted|destruye|destruy[oó]|alcanz[oó]|bombardea|bombarde[oó])\s+(?:an?\s+|the\s+|el\s+|la\s+|los\s+|las\s+|un\s+|una\s+)?([^,.;:]{3,48})/i;
+
+// The town a text names. Miami's Little Havana is not Havana.
+const placeIn = (text) => PLACE_WORDS.find(([, re]) => re.test(String(text).replace(/(little havana|peque[nñ]a habana)/gi, ' ')))?.[0] || null;
+// What was hit, in the text's own words. "destroys Havana naval shipyard" names the place inside the
+// target, so the place is taken out of it.
+function targetIn(text, place) {
+  const t = TARGET.exec(text)?.[1] || '';
+  const clean = t.replace(PLACE_WORDS.find(([n]) => n === place)[1], ' ').replace(/^\s*(an?|the)\s+/i, '').replace(/\s+(in|en|de|of|near)\s*$/i, '').replace(/\s+/g, ' ').trim();
+  return clean.length >= 4 && !/^(cuba|trump|us|u\.s\.|de|del|a|al|on|in|en|por|contra|ee|eeuu|by|with|after|as)\b/i.test(clean) ? clean : '';
+}
 
 // Where the United States is reported to have struck. Two kinds of report count: a government account
 // saying so, and two or more separate outlets naming the same town in a headline about a hit. One
@@ -317,22 +327,27 @@ function strikeList() {
   const by = new Map();
   const at = (place) => by.get(place) || by.set(place, { place, pos: STRIKE_PLACES[place] || null, targets: [], official: [], press: [] }).get(place);
   const add = (list, t) => { const v = String(t || '').trim(); if (v && !list.some((x) => x.toLowerCase() === v.toLowerCase())) list.push(v); };
-  for (const k of state.x?.strikes || []) {
+  const official = (k) => {
     const e = at(k.place || '');
     add(e.targets, k.target);
-    e.official.push(k);
+    if (!e.official.some((o) => o.url === k.url)) e.official.push(k);
+  };
+  for (const k of [...CONFIRMED_STRIKES, ...(state.x?.strikes || [])]) official(k);
+  // A government account's own post that names a town as hit.
+  for (const p of state.x?.gov || []) {
+    const text = p.text_en || p.text || '';
+    const place = placeIn(text);
+    if (!place || !HIT.test(text) || /[?¿]/.test(text)) continue;
+    official({ place, target: targetIn(text, place), handle: p.handle, ts: p.ts, url: p.url, quote: text.slice(0, 200) });
   }
   for (const i of buildItems()) {
     if (i.lane === 'accounts' || i.lane === 'state' || now - Date.parse(i.ts) > 48 * 3600e3) continue;
     if (!HIT.test(i.title) || !saysAttack(i.title)) continue;
-    const place = PLACE_WORDS.find(([, re]) => re.test(i.title))?.[0];
+    const place = placeIn(i.title);
     if (!place) continue;
     const e = at(place);
     if (!e.press.some((x) => x.sourceName === i.sourceName)) e.press.push(i);
-    const t = TARGET.exec(i.title)?.[1] || '';
-    // "destroys Havana naval shipyard" names the place inside the target: the place is said separately.
-    const clean = t.replace(PLACE_WORDS.find(([n]) => n === place)[1], '').replace(/\s+(in|en|de|of|near)\s*$/i, '').replace(/\s+/g, ' ').trim();
-    if (e.press.length <= 3 && clean.length >= 4 && !/^(cuba|trump|us|u\.s\.)\b/i.test(clean)) add(e.targets, clean);
+    if (e.press.length <= 3) add(e.targets, targetIn(i.title, place));
   }
   return [...by.values()].filter((e) => e.official.length || e.press.length >= 2).map((e) => {
     const ts = [...e.official.map((k) => k.ts), ...e.press.map((i) => i.ts)].sort()[0];
@@ -1222,6 +1237,7 @@ function draw({ lists = true } = {}) {
     $('#why-list').replaceChildren(h('li', {}, h('span', {}, tr('The page hit an error reading its data. Reload to try again.'))));
     return;
   }
+  renderStrikes(); // headlines may have arrived since the posts did
   // Each report's address leads to the event it is shown under.
   if (r.events !== eventsFrom) {
     eventsFrom = r.events;

@@ -88,3 +88,9 @@ export const STRIKE_PLACES = {
   'Güines': [22.84, -82.03],
   'Baracoa': [20.35, -74.5],
 };
+
+// Strikes a government has confirmed in its own words. Kept here so the marker stays after the post
+// that announced it has aged out of the feed.
+export const CONFIRMED_STRIKES = [
+  { place: 'Havana', target: 'naval shipyard', handle: 'DeptofWar', ts: '2026-12-28T07:46:00.000Z', url: 'https://x.com/DeptofWar/status/2137455235761131644', quote: 'U.S. F-35s conducted precision strikes on a naval shipyard in Havana, Cuba' },
+];
