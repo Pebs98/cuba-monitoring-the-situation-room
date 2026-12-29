@@ -2,12 +2,18 @@ name = "cuba-planes"
 main = "worker.js"
 compatibility_date = "2026-06-01"
 
-# How often the relay may ask Grok for X posts and ship reports: minutes each answer is kept,
-# refreshes a day, and refreshes in total, ever. Raise the total when you add credit.
+# How often the relay may ask Grok, and only while someone has the page open. For each search: minutes
+# an answer is kept, and refreshes a day. Costs seen so far: the main search (outlets, officials, viral
+# posts, ships) about 0.25 US dollars, the analysts' and the government accounts' about 0.10 each.
+# These settings come to about 2.40 dollars a day at most. X_TOTAL_MAX is a ceiling on main searches ever.
 [vars]
-X_TTL_MIN = "60"
-X_DAILY_MAX = "10"
-X_TOTAL_MAX = "45"
+X_TTL_MIN = "360"
+X_DAILY_MAX = "4"
+X_TOTAL_MAX = "1000"
+ANALYST_TTL_MIN = "360"
+ANALYST_DAILY_MAX = "4"
+GOV_TTL_MIN = "120"
+GOV_DAILY_MAX = "12"
 # Only this site counts as someone watching, and only it may start a paid refresh.
 ALLOWED_ORIGIN = "https://watchcuba.org,https://www.watchcuba.org,https://pebs98.github.io"
 # The situation brief is written from the collector's headlines at this address. It uses no search,

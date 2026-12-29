@@ -177,6 +177,8 @@ const post =
 
 // The service's own short explanation of a refusal, such as credits having run out.
 const reason = async (res) => { try { const t = (await res.text()).replace(/\s+/g, ' '); const m = t.match(/"(?:error|message)"\s*:\s*"([^"]{4,90})/); return m ? `: ${m[1]}` : ''; } catch { return ''; } };
+// What the last search of a kind cost, in US dollars.
+const usd = (u) => (u?.cost_in_usd_ticks ? Math.round(u.cost_in_usd_ticks / 1e8) / 100 : null);
 const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
 const when = (v) => new Date(Date.parse(v) || Date.now()).toISOString();
@@ -414,7 +416,7 @@ export class Hub {
     if (url.pathname === '/x') {
       const site = fromSite(request, this.env);
       const [x, a, g] = await Promise.all([this.xPosts(site), this.analystPosts(site), this.govPosts(site)]);
-      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '', gov: g.gov || [], strikes: g.strikes || [], govAt: g.fetched || null, govError: g.error || '' }, 60);
+      return json({ ...x, analysts: a.analysts || [], analystsAt: a.fetched || null, analystError: a.error || '', gov: g.gov || [], strikes: g.strikes || [], govAt: g.fetched || null, govError: g.error || '', costs: { main: usd(x.usage), analysts: usd(a.usage), gov: usd(g.usage) } }, 60);
     }
     if (url.pathname === '/brief') return json(await this.brief(fromSite(request, this.env)), 60);
     if (url.pathname === '/tick') return json(await this.tick()); // reachable only from the timer below
@@ -429,7 +431,7 @@ export class Hub {
   // cheap, so it has its own daily allowance and does not use up the main one.
   async analystPosts(mayRefresh) {
     const env = this.env;
-    const ttl = setting(env.X_TTL_MIN, 60) * 60000;
+    const ttl = setting(env.ANALYST_TTL_MIN, setting(env.X_TTL_MIN, 60)) * 60000;
     const dailyMax = setting(env.ANALYST_DAILY_MAX, 14);
     const cached = (await this.storage.get('xa')) || { at: 0, analysts: [] };
     const now = Date.now();
