@@ -147,7 +147,7 @@ const A_VERSION = 2;
 // of War, the State Department and its Secretary, Southern Command, and Cuba's president and foreign ministry.
 // The search takes ten accounts at most.
 const X_GOV = ['WhiteHouse', 'POTUS', 'PressSec', 'SecWar', 'DeptofWar', 'StateDept', 'SecRubio', 'Southcom', 'DiazCanelB', 'CubaMINREX'];
-const G_VERSION = 2;
+const G_VERSION = 3;
 // Places a strike report can be pinned to. The page holds the position of each.
 const STRIKE_PLACES = ['Havana', 'Mariel', 'Matanzas', 'Varadero', 'Cienfuegos', 'Santa Clara', 'Camagüey', 'Holguín', 'Santiago de Cuba', 'Guantánamo', 'Pinar del Río', 'San Antonio de los Baños', 'Bejucal', 'Cabañas', 'Nuevitas', 'Moa', 'Isla de la Juventud', 'Sancti Spíritus', 'Ciego de Ávila', 'Las Tunas', 'Bayamo', 'Manzanillo', 'San Julián', 'Artemisa', 'Güines', 'Baracoa'];
 // Analysts the owner follows closely. Their own posts get a section of the page to themselves.
@@ -451,7 +451,8 @@ export class Hub {
         await this.storage.put('xa', fresh);
         return fresh;
       } catch (e) {
-        const failed = { ...taken, error: String(e.message || e).slice(0, 160) };
+        // A failed search costs nothing, so it does not use up the day's allowance and is tried again in 15 minutes.
+        const failed = { ...taken, count, at: now - ttl + Math.min(ttl, 15 * 60000), error: String(e.message || e).slice(0, 160) };
         await this.storage.put('xa', failed);
         return failed;
       }
@@ -484,7 +485,7 @@ export class Hub {
         await this.storage.put('xg', fresh);
         return fresh;
       } catch (e) {
-        const failed = { ...taken, error: String(e.message || e).slice(0, 160) };
+        const failed = { ...taken, count, at: now - ttl + Math.min(ttl, 15 * 60000), error: String(e.message || e).slice(0, 160) };
         await this.storage.put('xg', failed);
         return failed;
       }
@@ -524,9 +525,10 @@ export class Hub {
         await this.storage.put('x', fresh);
         return fresh;
       } catch (e) {
-        // Keep the old posts, note the problem, and allow another try in an hour.
-        const failed = { ...taken, v: X_VERSION, at: now - ttl + Math.min(ttl, 60 * 60000), error: String(e.message || e).slice(0, 160) };
+        // Keep the old posts, note the problem, and allow another try in 15 minutes. A failed search costs nothing.
+        const failed = { ...taken, count, v: X_VERSION, at: now - ttl + Math.min(ttl, 15 * 60000), error: String(e.message || e).slice(0, 160) };
         await this.storage.put('x', failed);
+        await this.storage.put('xTotal', total);
         return failed;
       }
     })().finally(() => { this.pendingX = null; });

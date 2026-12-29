@@ -3,17 +3,17 @@ main = "worker.js"
 compatibility_date = "2026-06-01"
 
 # How often the relay may ask Grok, and only while someone has the page open. For each search: minutes
-# an answer is kept, and refreshes a day. Costs seen so far: the main search (outlets, officials, viral
-# posts, ships) about 0.25 US dollars, the analysts' and the government accounts' about 0.10 each.
-# These settings come to about 2.40 dollars a day at most. X_TOTAL_MAX is a ceiling on main searches ever.
+# an answer is kept, and refreshes a day. Measured cost of one search: the main one (outlets, officials,
+# viral posts, ships) 0.27 US dollars, the government accounts 0.18, the analysts 0.16.
+# These settings come to about 2.20 dollars a day at most. X_TOTAL_MAX is a ceiling on main searches ever.
 [vars]
-X_TTL_MIN = "360"
-X_DAILY_MAX = "4"
+X_TTL_MIN = "480"
+X_DAILY_MAX = "3"
 X_TOTAL_MAX = "1000"
-ANALYST_TTL_MIN = "360"
-ANALYST_DAILY_MAX = "4"
-GOV_TTL_MIN = "120"
-GOV_DAILY_MAX = "12"
+ANALYST_TTL_MIN = "720"
+ANALYST_DAILY_MAX = "2"
+GOV_TTL_MIN = "240"
+GOV_DAILY_MAX = "6"
 # Only this site counts as someone watching, and only it may start a paid refresh.
 ALLOWED_ORIGIN = "https://watchcuba.org,https://www.watchcuba.org,https://pebs98.github.io"
 # The situation brief is written from the collector's headlines at this address. It uses no search,
