@@ -63,7 +63,7 @@ async function askAnalysts(env, lastModel) {
         body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [tool] }),
       });
       if (!res.ok) {
-        err = `xAI answered ${res.status} for the analysts`;
+        err = `xAI answered ${res.status} for the analysts${await reason(res)}`;
         if ([400, 404, 422].includes(res.status)) continue;
         throw new Error(err);
       }
@@ -105,7 +105,7 @@ async function askGov(env) {
         body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [tool] }),
       });
       if (!res.ok) {
-        err = `xAI answered ${res.status} for the government accounts`;
+        err = `xAI answered ${res.status} for the government accounts${await reason(res)}`;
         if ([400, 404, 422].includes(res.status)) continue;
         throw new Error(err);
       }
@@ -175,6 +175,8 @@ const post =
   '"lang": "two-letter language code of the post", "text_en": "a faithful English translation if the post is not in English, otherwise null", ' +
   '"url": "https://x.com/<handle>/status/<id>", "posted_at": "ISO 8601 UTC time", "likes": number or null, "reposts": number or null, "views": number or null}';
 
+// The service's own short explanation of a refusal, such as credits having run out.
+const reason = async (res) => { try { const t = (await res.text()).replace(/\s+/g, ' '); const m = t.match(/"(?:error|message)"\s*:\s*"([^"]{4,90})/); return m ? `: ${m[1]}` : ''; } catch { return ''; } };
 const str = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const count = (v) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(0, Math.round(Number(v))) : null);
 const when = (v) => new Date(Date.parse(v) || Date.now()).toISOString();
@@ -220,7 +222,7 @@ async function askGrok(env, lastModel) {
       body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'x_search', from_date }] }),
     });
     if (!res.ok) {
-      err = `xAI answered ${res.status} for model ${model}`;
+      err = `xAI answered ${res.status} for model ${model}${await reason(res)}`;
       if ([400, 404, 422].includes(res.status)) continue; // likely an unknown model name: try the next
       throw new Error(err);
     }
@@ -327,7 +329,7 @@ async function askBrief(env, pack, lastModel) {
       body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }] }),
     });
     if (!res.ok) {
-      err = `xAI answered ${res.status} for model ${model}`;
+      err = `xAI answered ${res.status} for model ${model}${await reason(res)}`;
       if ([400, 404, 422].includes(res.status)) continue;
       throw new Error(err);
     }
