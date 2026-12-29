@@ -5,13 +5,14 @@ compatibility_date = "2026-06-01"
 # How often the relay may ask Grok, and only while someone has the page open. For each search: minutes
 # an answer is kept, and refreshes a day. Measured cost of one search: the main one (outlets, officials,
 # viral posts, ships) 0.27 US dollars, the government accounts 0.18, the analysts 0.16.
-# These settings come to about 2.20 dollars a day at most. X_TOTAL_MAX is a ceiling on main searches ever.
+# The intervals allow 3 main, 6 government and 2 analyst searches a day: about 2.20 to 2.70 dollars at most.
+# The analysts' daily limit is above what the interval allows, so refusals counted earlier cannot block a day. X_TOTAL_MAX is a ceiling on main searches ever.
 [vars]
 X_TTL_MIN = "480"
 X_DAILY_MAX = "3"
 X_TOTAL_MAX = "1000"
 ANALYST_TTL_MIN = "720"
-ANALYST_DAILY_MAX = "2"
+ANALYST_DAILY_MAX = "4"
 GOV_TTL_MIN = "240"
 GOV_DAILY_MAX = "6"
 # Only this site counts as someone watching, and only it may start a paid refresh.
